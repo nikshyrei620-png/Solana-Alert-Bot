@@ -1,3 +1,0 @@
-BOT_TOKEN=123456:AAH8x...
-ADMIN_IDS=123456789
-DATABASE_URL=sqlite+aiosqlite:///./data/bot.db
