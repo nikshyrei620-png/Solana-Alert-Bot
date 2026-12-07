@@ -23,7 +23,7 @@ if not BOT_TOKEN:
 ADMIN_IDS = [int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split(",") if x.isdigit()]
 
 # --- ТВОЯ ССЫЛКА PHANTOM ---
-AFFILIATE_LINK = "https://phantom.com/r/nik658"
+AFFILIATE_LINK = "https://phantom.com/r/blair05"
 
 DEFAULT_TOKENS = {
     "SOL": "So11111111111111111111111111111111111111112",
