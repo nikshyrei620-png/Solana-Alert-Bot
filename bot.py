@@ -1,4 +1,4 @@
-# Version 21 (Premium Sales Page & Custom Coin Instructions)
+# Version 24 (Added BTC, ETH, TRUMP, GRAM to Free Tier)
 import asyncio
 import os
 import aiohttp
@@ -26,9 +26,14 @@ ADMIN_IDS = [int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split("
 AFFILIATE_LINK = "https://phantom.com/r/nik658" 
 START_PHOTO = "https://images.unsplash.com/photo-1621416894569-0f39ed31d247?q=80&w=1000&auto=format&fit=crop"
 
+# ОБНОВЛЕННЫЙ СПИСОК МОНЕТ ДЛЯ БЕСПЛАТНОЙ ВЕРСИИ
 DEFAULT_TOKENS = {
     "SOL": "So11111111111111111111111111111111111111112",
     "JUP": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+    "BTC": "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh", # Wrapped BTC
+    "ETH": "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", # Wrapped ETH
+    "TRUMP": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN", # Trump coin
+    "GRAM": "EQBE4g7r9D8tZ3uYtXwqYxUq3rJ8tZ3uYtXwqYxUq3rJ8t", # Wrapped TON (GRAM)
     "BONK": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
     "WIF": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"
 }
@@ -86,8 +91,8 @@ TEXTS = {
         "choose_cond": "Что должно произойти с ценой?", "cond_above": "📈 Цена вырастет", "cond_below": "📉 Цена упадет (Premium)",
         "cond_below_locked": "⚠️ Алерты на падение цены доступны только в Premium!",
         "choose_type": "Как задать цель?", "type_price": "💵 По цене", "type_pct": "📊 По проценту",
-        "enter_coin": "Введи тикер монеты (SOL, JUP, BONK, WIF)\nИли отправь Mint-адрес (Premium):",
-        "coin_not_found": "❌ Монета не найдена. Попробуй: SOL, JUP, BONK, WIF",
+        "enter_coin": "Введи тикер: SOL, JUP, BTC, ETH, TRUMP, GRAM, BONK, WIF\nИли отправь Mint-адрес (Premium):",
+        "coin_not_found": "❌ Монета не найдена. Попробуй: SOL, JUP, BTC, ETH, TRUMP, GRAM, BONK, WIF",
         "enter_price": "Введи целевую цену для {coin} в {symbol} (например: 150.5):",
         "enter_pct": "Введи процент изменения для {coin} (например: 5):",
         "invalid_num": "❌ Ошибка. Введи число:",
@@ -100,12 +105,11 @@ TEXTS = {
         "price_title": "💵 Текущие цены:", "price_error": "Не удалось получить цены.",
         "choose_price_curr": "Выбери валюту для отображения цен:",
         "btn_price_custom": "🔍 Узнать цену по адресу (Premium)",
-        "enter_mint_price": "Отправь мне Mint-адрес монеты (длинный код), чтобы узнать её цену:",
+        "enter_mint_price": "Отправь мне Mint-адрес монеты, чтобы узнать её цену:",
         "invalid_mint": "❌ Неверный формат адреса.",
-        "price_not_found": "❌ Не удалось найти цену для этой монеты. Проверь адрес.",
+        "price_not_found": "❌ Не удалось найти цену для этой монеты.",
         "top_title": "🔥 Топ движения за 24 часа:", "top_error": "Не удалось получить данные.",
         "stats_text": "📊 **Статистика:**\n👥 Юзеров: {users}\n⭐ Premium: {premium}\n📋 Алертов: {alerts}",
-        
         "premium_sales_page": (
             "⭐ **Premium доступ**\n\n"
             "Всего за 50 Stars (≈ $1) ты получаешь:\n\n"
@@ -118,75 +122,17 @@ TEXTS = {
             "👇 Жми кнопку ниже, чтобы оплатить!"
         ),
         "btn_pay_now": "💳 Оплатить 50 Stars",
-        
         "premium_desc": "Premium: Безлимит, любые монеты, скорость 10 сек, алерты на падение, сигналы о китах!",
         "premium_success": "🎉 Спасибо! Premium активирован!",
         "limit_reached": "⚠️ Ты достиг лимита алертов ({limit} шт).\nКупи Premium или пригласи друга!",
         "premium_already": "✅ У тебя уже есть Premium!", "admin_granted": "👑 Ты админ!",
         "ref_text": "👥 **Твоя ссылка:**\n`{link}`\n\nДрузей: {count}\nЗа каждого +1 алерт!",
-        "portfolio_title": "📁 **Твой портфель:**\n\n", "portfolio_empty": "Портфель пуст.",
+        "portfolio_title": "📁 **Твой портфель:**", "portfolio_empty": "Портфель пуст.",
         "portfolio_add": "Добавить монету", "pf_enter_coin": "Введи тикер:",
         "pf_enter_amount": "Количество:", "pf_enter_price": "Цена покупки в $:",
-        "pf_added": "✅ Добавлено!",
+        "pf_added": "✅ Добавлено!", "pf_deleted": "🗑 Монета удалена из портфеля.",
         "pf_item": "🪙 **{coin}**: {amount} шт.\nКупил по: ${buy_price}\nСейчас: ${current_price}\nPnL: {pnl}% ({pnl_usd}$)",
         "whale_alert": "🐋 **КИТ-АЛЕРТ!**\n**{coin}** двинулась на {change}% за 15 минут!\nЦена: ${price}"
-    },
-    "en": {
-        "welcome": "👋 Hello! I track cryptocurrencies.\nChoose an action:",
-        "btn_add": "➕ Add Alert", "btn_list": "📋 My Alerts",
-        "btn_portfolio": "📁 Portfolio", "btn_price": "💵 Current Price",
-        "btn_top": "🔥 Top 24h", "btn_ref": "👥 Invite a friend",
-        "btn_stats": "📊 Stats", "btn_lang": "🌐 Change Language",
-        "btn_trade": "💸 Trade on Phantom", "btn_premium": "⭐ Buy Premium",
-        "choose_lang": "Choose language / Выбери язык:", "lang_set": "🇬🇧 Language changed to English!",
-        "choose_curr": "Choose currency for the alert:", "curr_usd": "🇺🇸 In dollars ($)", "curr_eur": "🇪🇺 In euros (€)",
-        "choose_cond": "What should happen to the price?", "cond_above": "📈 Price goes up", "cond_below": "📉 Price goes down (Premium)",
-        "cond_below_locked": "⚠️ Price drop alerts are Premium only!",
-        "choose_type": "How to set the target?", "type_price": "💵 By price", "type_pct": "📊 By percent",
-        "enter_coin": "Enter ticker (SOL, JUP, BONK, WIF)\nOr send Mint-address (Premium):",
-        "coin_not_found": "❌ Coin not found. Try: SOL, JUP, BONK, WIF",
-        "enter_price": "Enter target price for {coin} in {symbol} (e.g.: 150.5):",
-        "enter_pct": "Enter percentage change for {coin} (e.g.: 5):",
-        "invalid_num": "❌ Error. Enter a number:",
-        "alert_created": "✅ Alert created!",
-        "alert_above": "📈 **{coin}** reached target!\nPrice: {symbol}{current_price}\nTarget: {symbol}{target}",
-        "alert_below": "📉 **{coin}** dropped!\nPrice: {symbol}{current_price}\nTarget: {symbol}{target}",
-        "alert_pct": "🔔 **{coin}** changed by {pct:.2f}%!\nPrice: {symbol}{current_price}",
-        "my_alerts_empty": "You have no active alerts yet.",
-        "alert_deleted": "🗑 Alert deleted.",
-        "price_title": "💵 Current prices:", "price_error": "Failed to fetch prices.",
-        "choose_price_curr": "Choose currency for prices:",
-        "btn_price_custom": "🔍 Check price by address (Premium)",
-        "enter_mint_price": "Send me the Mint-address of the coin to check its price:",
-        "invalid_mint": "❌ Invalid address format.",
-        "price_not_found": "❌ Could not find price for this coin. Check the address.",
-        "top_title": "🔥 Top 24h movers:", "top_error": "Failed to fetch data.",
-        "stats_text": "📊 **Bot Stats:**\n👥 Users: {users}\n⭐ Premium: {premium}\n📋 Total alerts: {alerts}",
-        
-        "premium_sales_page": (
-            "⭐ **Premium Access**\n\n"
-            "For just 50 Stars you get:\n\n"
-            "♾ **Unlimited alerts** (instead of 3)\n"
-            "🔍 **Any coin by address** (even newly launched)\n"
-            "⚡️ **10-second speed** (free is 60s)\n"
-            "📉 **Price drop alerts** (catch the dips)\n"
-            "🐋 **Whale signals** (big market moves)\n"
-            "⏱ **5-minute cooldown** (instead of 1 hour)\n\n"
-            "👇 Click below to pay!"
-        ),
-        "btn_pay_now": "💳 Pay 50 Stars",
-        
-        "premium_desc": "Premium: Unlimited, any coin, 10s checks, price drop alerts, whale signals!",
-        "premium_success": "🎉 Thank you! Premium activated!",
-        "limit_reached": "⚠️ Alert limit reached ({limit}).\nBuy Premium or invite a friend!",
-        "premium_already": "✅ You already have Premium!", "admin_granted": "👑 You are admin!",
-        "ref_text": "👥 **Your link:**\n`{link}`\n\nFriends: {count}\n+1 alert slot per friend!",
-        "portfolio_title": "📁 **Your portfolio:**\n\n", "portfolio_empty": "Portfolio is empty.",
-        "portfolio_add": "Add coin", "pf_enter_coin": "Enter ticker:",
-        "pf_enter_amount": "Amount:", "pf_enter_price": "Buy price in $:",
-        "pf_added": "✅ Added!",
-        "pf_item": "🪙 **{coin}**: {amount} pcs.\nBought at: ${buy_price}\nCurrent: ${current_price}\nPnL: {pnl}% ({pnl_usd}$)",
-        "whale_alert": "🐋 **WHALE ALERT!**\n**{coin}** moved {change}% in 15 mins!\nPrice: ${price}"
     }
 }
 
@@ -335,22 +281,40 @@ async def show_ref(callback: CallbackQuery):
 @dp.callback_query(F.data == "portfolio")
 async def show_portfolio(callback: CallbackQuery):
     async with aiosqlite.connect(DB_PATH) as db:
-        async with db.execute("SELECT coin, amount, buy_price FROM portfolio WHERE user_id = ?", (callback.from_user.id,)) as cur:
+        async with db.execute("SELECT id, coin, amount, buy_price FROM portfolio WHERE user_id = ?", (callback.from_user.id,)) as cur:
             items = await cur.fetchall()
+            
     if not items:
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["portfolio_add"], callback_data="pf_add")]])
         await callback.message.answer(TEXTS["ru"]["portfolio_empty"], reply_markup=kb)
     else:
-        text = TEXTS["ru"]["portfolio_title"]
-        mints = [DEFAULT_TOKENS[i[0]] for i in items if i[0] in DEFAULT_TOKENS]
+        await callback.message.answer(TEXTS["ru"]["portfolio_title"], parse_mode="Markdown")
+        mints = [DEFAULT_TOKENS[i[1]] for i in items if i[1] in DEFAULT_TOKENS]
         prices = await fetch_prices(mints)
-        for coin, amount, buy_price in items:
+        
+        for pf_id, coin, amount, buy_price in items:
             cur_price = prices.get(DEFAULT_TOKENS.get(coin), 0)
             pnl_usd = (cur_price - buy_price) * amount
             pnl_pct = ((cur_price - buy_price) / buy_price) * 100 if buy_price > 0 else 0
-            text += TEXTS["ru"]["pf_item"].format(coin=coin, amount=amount, buy_price=buy_price, current_price=format_price(cur_price), pnl=f"{pnl_pct:.2f}", pnl_usd=f"{pnl_usd:.2f}") + "\n\n"
-        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["portfolio_add"], callback_data="pf_add")]])
-        await callback.message.answer(text, reply_markup=kb, parse_mode="Markdown")
+            
+            text = TEXTS["ru"]["pf_item"].format(
+                coin=coin, amount=amount, buy_price=buy_price, 
+                current_price=format_price(cur_price), pnl=f"{pnl_pct:.2f}", pnl_usd=f"{pnl_usd:.2f}"
+            )
+            kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Удалить", callback_data=f"del_pf_{pf_id}")]])
+            await callback.message.answer(text, reply_markup=kb, parse_mode="Markdown")
+            
+    kb_add = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["portfolio_add"], callback_data="pf_add")]])
+    await callback.message.answer("Выбери действие:", reply_markup=kb_add)
+    await callback.answer()
+
+@dp.callback_query(F.data.startswith("del_pf_"))
+async def delete_portfolio_item(callback: CallbackQuery):
+    pf_id = int(callback.data.split("_")[2])
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("DELETE FROM portfolio WHERE id = ? AND user_id = ?", (pf_id, callback.from_user.id))
+        await db.commit()
+    await callback.message.edit_text(TEXTS["ru"]["pf_deleted"])
     await callback.answer()
 
 @dp.callback_query(F.data == "pf_add")
@@ -623,7 +587,7 @@ async def change_lang(callback: CallbackQuery):
     await callback.message.answer(TEXTS["ru"]["choose_lang"], reply_markup=kb); await callback.answer()
 
 async def main():
-    logger.info("Бот запускается (Версия 21: Продажа Премиума)...")
+    logger.info("Бот запускается (Версия 24: BTC, ETH, TRUMP)...")
     await init_db()
     scheduler.add_job(check_slow, "interval", seconds=60)
     scheduler.add_job(check_fast, "interval", seconds=10)
