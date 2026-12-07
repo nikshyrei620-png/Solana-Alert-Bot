@@ -1,4 +1,4 @@
-# Version 18 (Photo Welcome, No "Solana" in greeting, Price Currency Choice)
+# Version 19 (Custom Mint Price Check for Premium)
 import asyncio
 import os
 import aiohttp
@@ -22,9 +22,8 @@ if not BOT_TOKEN:
 
 ADMIN_IDS = [int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split(",") if x.isdigit()]
 
-AFFILIATE_LINK = "https://phantom.com/r/nik658" # ЗАМЕНИ НА СВОЮ ССЫЛКУ
-
-# Ссылка на картинку для приветствия (можешь заменить на свою)
+# --- НЕ ЗАБУДЬ ЗАМЕНИТЬ НА СВОЮ ССЫЛКУ PHANTOM ---
+AFFILIATE_LINK = "https://phantom.com/r/nik658" 
 START_PHOTO = "https://images.unsplash.com/photo-1621416894569-0f39ed31d247?q=80&w=1000&auto=format&fit=crop"
 
 DEFAULT_TOKENS = {
@@ -50,6 +49,9 @@ class PortfolioState(StatesGroup):
     waiting_for_coin = State()
     waiting_for_amount = State()
     waiting_for_price = State()
+
+class PriceCheckState(StatesGroup):
+    waiting_for_mint = State()
 
 def format_price(price: float) -> str:
     if price >= 1.0: return f"{price:.2f}"
@@ -97,6 +99,10 @@ TEXTS = {
         "alert_deleted": "🗑 Алерт удален.",
         "price_title": "💵 Текущие цены:", "price_error": "Не удалось получить цены.",
         "choose_price_curr": "Выбери валюту для отображения цен:",
+        "btn_price_custom": "🔍 Узнать цену по адресу (Premium)",
+        "enter_mint_price": "Отправь мне Mint-адрес монеты, чтобы узнать её текущую цену:",
+        "invalid_mint": "❌ Неверный формат адреса.",
+        "price_not_found": "❌ Не удалось найти цену для этой монеты. Проверь адрес.",
         "top_title": "🔥 Топ движения за 24 часа:", "top_error": "Не удалось получить данные.",
         "stats_text": "📊 **Статистика:**\n👥 Юзеров: {users}\n⭐ Premium: {premium}\n📋 Алертов: {alerts}",
         "premium_desc": "Premium: Безлимит, любые монеты, скорость 10 сек, алерты на падение, сигналы о китах!",
@@ -136,6 +142,10 @@ TEXTS = {
         "alert_deleted": "🗑 Alert deleted.",
         "price_title": "💵 Current prices:", "price_error": "Failed to fetch prices.",
         "choose_price_curr": "Choose currency for prices:",
+        "btn_price_custom": "🔍 Check price by address (Premium)",
+        "enter_mint_price": "Send me the Mint-address of the coin to check its price:",
+        "invalid_mint": "❌ Invalid address format.",
+        "price_not_found": "❌ Could not find price for this coin. Check the address.",
         "top_title": "🔥 Top 24h movers:", "top_error": "Failed to fetch data.",
         "stats_text": "📊 **Bot Stats:**\n👥 Users: {users}\n⭐ Premium: {premium}\n📋 Total alerts: {alerts}",
         "premium_desc": "Premium: Unlimited, any coin, 10s checks, price drop alerts, whale signals!",
@@ -280,11 +290,9 @@ async def start_cmd(message: types.Message, command: CommandObject):
                     await db.execute("UPDATE users SET ref_count = ref_count + 1 WHERE user_id = ?", (ref_by,))
                 await db.commit()
                 kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🇷🇺 Русский", callback_data="setlang_ru"), InlineKeyboardButton(text="🇬🇧 English", callback_data="setlang_en")]])
-                # Отправляем картинку и просим выбрать язык
                 await message.answer_photo(photo=START_PHOTO, caption=TEXTS["ru"]["choose_lang"], reply_markup=kb)
                 return
 
-    # Отправляем картинку с главным меню
     await message.answer_photo(photo=START_PHOTO, caption=TEXTS["ru"]["welcome"], reply_markup=await get_main_kb(user_id, "ru"))
 
 @dp.callback_query(F.data == "referral")
@@ -473,12 +481,17 @@ async def top_movers(callback: CallbackQuery):
     except: await callback.message.answer(TEXTS["ru"]["top_error"])
     await callback.answer()
 
-# --- ОБНОВЛЕННЫЙ ХЭНДЛЕР ТЕКУЩЕЙ ЦЕНЫ ---
+# --- ОБНОВЛЕННОЕ МЕНЮ ТЕКУЩЕЙ ЦЕНЫ ---
 @dp.callback_query(F.data == "current_price")
 async def current_price_menu(callback: CallbackQuery):
-    kb = InlineKeyboardMarkup(inline_keyboard=[
+    buttons = [
         [InlineKeyboardButton(text="🇺🇸 $ USD", callback_data="price_curr_USD"), InlineKeyboardButton(text="🇪🇺 € EUR", callback_data="price_curr_EUR")]
-    ])
+    ]
+    
+    if await is_user_premium(callback.from_user.id):
+        buttons.append([InlineKeyboardButton(text=TEXTS["ru"]["btn_price_custom"], callback_data="price_custom")])
+        
+    kb = InlineKeyboardMarkup(inline_keyboard=buttons)
     await callback.message.answer(TEXTS["ru"]["choose_price_curr"], reply_markup=kb)
     await callback.answer()
 
@@ -500,6 +513,42 @@ async def show_current_prices(callback: CallbackQuery):
     await callback.message.answer(text, parse_mode="Markdown")
     await callback.answer()
 
+# --- НОВЫЙ ХЭНДЛЕР ДЛЯ ВВОДА КАСТОМНОГО АДРЕСА ---
+@dp.callback_query(F.data == "price_custom")
+async def ask_custom_price(callback: CallbackQuery, state: FSMContext):
+    if not await is_user_premium(callback.from_user.id):
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_premium"], callback_data="buy_premium")]])
+        await callback.message.answer(TEXTS["ru"]["cond_below_locked"], reply_markup=kb)
+        await callback.answer()
+        return
+    
+    await callback.message.answer(TEXTS["ru"]["enter_mint_price"])
+    await state.set_state(PriceCheckState.waiting_for_mint)
+    await callback.answer()
+
+@dp.message(PriceCheckState.waiting_for_mint)
+async def process_custom_price(message: types.Message, state: FSMContext):
+    mint = message.text.strip()
+    if len(mint) < 32 or len(mint) > 50:
+        await message.answer(TEXTS["ru"]["invalid_mint"])
+        return
+        
+    prices = await fetch_prices([mint])
+    if mint in prices:
+        usd_price = prices[mint]
+        eur_rate = await get_eur_rate()
+        eur_price = usd_price * eur_rate
+        
+        text = f"🪙 Токен: `{mint[:6]}...{mint[-4:]}`\n\n"
+        text += f"💵 Цена: **${format_price(usd_price)}**\n"
+        text += f"💶 Цена: **€{format_price(eur_price)}**"
+        
+        await message.answer(text, parse_mode="Markdown")
+    else:
+        await message.answer(TEXTS["ru"]["price_not_found"])
+        
+    await state.clear()
+
 @dp.callback_query(F.data.startswith("setlang_"))
 async def process_setlang(callback: CallbackQuery):
     lang = callback.data.split("_")[1]
@@ -513,7 +562,7 @@ async def change_lang(callback: CallbackQuery):
     await callback.message.answer(TEXTS["ru"]["choose_lang"], reply_markup=kb); await callback.answer()
 
 async def main():
-    logger.info("Бот запускается (Версия 18: Фото и Выбор валюты)...")
+    logger.info("Бот запускается (Версия 19: Кастомная цена)...")
     await init_db()
     scheduler.add_job(check_slow, "interval", seconds=60)
     scheduler.add_job(check_fast, "interval", seconds=10)
