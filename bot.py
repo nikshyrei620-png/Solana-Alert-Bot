@@ -1,4 +1,4 @@
-# Version 28 (Fixed TON price fetching via CoinGecko)
+# Version 29 (GRAM, Blair05 Link, Universal Instructions, Custom Portfolio Mints)
 import asyncio
 import os
 import aiohttp
@@ -22,24 +22,25 @@ if not BOT_TOKEN:
 
 ADMIN_IDS = [int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split(",") if x.isdigit()]
 
-AFFILIATE_LINK = "https://phantom.com/r/nik658" 
+# --- ОБНОВЛЕНА ССЫЛКА PHANTOM ---
+AFFILIATE_LINK = "https://phantom.com/r/blair05" 
 START_PHOTO = "https://images.unsplash.com/photo-1621416894569-0f39ed31d247?q=80&w=1000&auto=format&fit=crop"
 
-# ОБНОВЛЕННЫЙ СПИСОК: TON теперь имеет специальный маркер
+# ОБНОВЛЕННЫЙ СПИСОК: TON заменен на GRAM
 DEFAULT_TOKENS = {
     "SOL": "So11111111111111111111111111111111111111112",
     "JUP": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
     "BTC": "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh", 
     "ETH": "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", 
     "TRUMP": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN", 
-    "TON": "COINGECKO_TON", # Специальный маркер для TON
+    "GRAM": "COINGECKO_GRAM", 
     "BONK": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
     "WIF": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"
 }
 
 COIN_EMOJIS = {
     "SOL": "🟣", "JUP": "🪐", "BTC": "₿", "ETH": "💎",
-    "TRUMP": "🇺🇸", "TON": "💠", "BONK": "🦴", "WIF": "🐶"
+    "TRUMP": "🇺🇸", "GRAM": "💠", "BONK": "🦴", "WIF": "🐶"
 }
 
 bot = Bot(token=BOT_TOKEN)
@@ -82,6 +83,22 @@ async def get_max_alerts(user_id: int) -> int:
             row = await cur.fetchone()
             return 3 + (row[0] if row else 0)
 
+# --- УНИВЕРСАЛЬНАЯ ИНСТРУКЦИЯ (Вызывается везде) ---
+async def send_coin_instruction(message: types.Message):
+    text = (
+        "🔍 **Как найти адрес любой монеты:**\n\n"
+        "1. Нажми кнопку ниже, чтобы открыть **DexScreener**.\n"
+        "2. Найди там нужную монету (например, новую мем-монету).\n"
+        "3. Скопируй её длинный адрес (он начинается с букв и цифр).\n"
+        "4. Отправь этот адрес мне в чат!\n\n"
+        "👇 Вот пример адреса:\n"
+        "`DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`"
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🌐 Открыть DexScreener", url="https://dexscreener.com/solana")]
+    ])
+    await message.answer(text, reply_markup=kb, parse_mode="Markdown")
+
 TEXTS = {
     "ru": {
         "welcome": "👋 Привет! Я слежу за криптовалютой.\nВыбери действие:",
@@ -95,8 +112,8 @@ TEXTS = {
         "choose_cond": "Что должно произойти с ценой?", "cond_above": "📈 Цена вырастет", "cond_below": "📉 Цена упадет (Premium)",
         "cond_below_locked": "⚠️ Алерты на падение цены доступны только в Premium!",
         "choose_type": "Как задать цель?", "type_price": "💵 По цене", "type_pct": "📊 По проценту",
-        "enter_coin": "Введи тикер: SOL, JUP, BTC, ETH, TRUMP, TON, BONK, WIF\nИли отправь Mint-адрес (Premium):",
-        "coin_not_found": "❌ Монета не найдена. Попробуй: SOL, JUP, BTC, ETH, TRUMP, TON, BONK, WIF",
+        "enter_coin": "Введи тикер: SOL, JUP, BTC, ETH, TRUMP, GRAM, BONK, WIF\nИли отправь Mint-адрес (Premium):",
+        "coin_not_found": "❌ Монета не найдена. Попробуй: SOL, JUP, BTC, ETH, TRUMP, GRAM, BONK, WIF",
         "enter_price": "Введи целевую цену для {coin} в {symbol} (например: 150.5):",
         "enter_pct": "Введи процент изменения для {coin} (например: 5):",
         "invalid_num": "❌ Ошибка. Введи число:",
@@ -109,7 +126,6 @@ TEXTS = {
         "price_title": "💵 Текущие цены", "price_error": "Не удалось получить цены.",
         "choose_price_curr": "Выбери валюту для отображения цен:",
         "btn_price_custom": "🔍 Узнать цену по адресу (Premium)",
-        "enter_mint_price": "Отправь мне Mint-адрес монеты, чтобы узнать её цену:",
         "invalid_mint": "❌ Неверный формат адреса.",
         "price_not_found": "❌ Не удалось найти цену для этой монеты.",
         "top_title": "🔥 Топ движения за 24 часа:", "top_error": "Не удалось получить данные.",
@@ -132,8 +148,8 @@ TEXTS = {
         "premium_already": "✅ У тебя уже есть Premium!", "admin_granted": "👑 Ты админ!",
         "ref_text": "👥 **Твоя ссылка:**\n`{link}`\n\nДрузей: {count}\nЗа каждого +1 алерт!",
         "portfolio_title": "📁 **Твой портфель:**", "portfolio_empty": "Портфель пуст.",
-        "portfolio_add": "Добавить монету", "pf_enter_coin": "Введи тикер:",
-        "pf_enter_amount": "Количество:", "pf_enter_price": "Цена покупки в $:",
+        "portfolio_add": "Добавить монету", "pf_enter_coin": "Введи тикер монеты (SOL, JUP, BTC, ETH, TRUMP, GRAM, BONK, WIF):",
+        "pf_enter_amount": "Количество (например: 10.5):", "pf_enter_price": "Цена покупки в $ (например: 150):",
         "pf_added": "✅ Добавлено!", "pf_deleted": "🗑 Монета удалена из портфеля.",
         "pf_item": "🪙 **{coin}**: {amount} шт.\nКупил по: ${buy_price}\nСейчас: ${current_price}\nPnL: {pnl}% ({pnl_usd}$)",
         "whale_alert": "🐋 **КИТ-АЛЕРТ!**\n**{coin}** двинулась на {change}% за 15 минут!\nЦена: ${price}"
@@ -148,7 +164,7 @@ async def init_db():
         
         await db.execute("""CREATE TABLE users (user_id INTEGER PRIMARY KEY, lang TEXT DEFAULT 'ru', is_premium INTEGER DEFAULT 0, referred_by INTEGER, ref_count INTEGER DEFAULT 0)""")
         await db.execute("""CREATE TABLE alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, coin TEXT, mint TEXT, condition TEXT, alert_type TEXT, target_value REAL, initial_price REAL, currency TEXT, last_triggered TEXT)""")
-        await db.execute("""CREATE TABLE portfolio (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, coin TEXT, amount REAL, buy_price REAL)""")
+        await db.execute("""CREATE TABLE portfolio (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, coin TEXT, mint TEXT, amount REAL, buy_price REAL)""")
         for admin_id in ADMIN_IDS:
             await db.execute("INSERT INTO users (user_id, is_premium) VALUES (?, 1) ON CONFLICT(user_id) DO UPDATE SET is_premium = 1", (admin_id,))
         await db.commit()
@@ -160,17 +176,12 @@ async def get_eur_rate():
                 return float((await r.json())["rates"]["EUR"])
     except: return 0.92
 
-# --- ОБНОВЛЕННАЯ ФУНКЦИЯ ПОЛУЧЕНИЯ ЦЕН (с поддержкой TON) ---
 async def fetch_prices(mints: list) -> dict:
     prices = {}
     if not mints: return prices
-    
-    # Отделяем TON от остальных монет Solana
-    jupiter_mints = [m for m in mints if m != "COINGECKO_TON"]
-
+    jupiter_mints = [m for m in mints if m != "COINGECKO_GRAM"]
     try:
         async with aiohttp.ClientSession() as session:
-            # 1. Получаем цены Solana-монет через Jupiter
             if jupiter_mints:
                 for i in range(0, len(jupiter_mints), 50):
                     chunk = jupiter_mints[i:i+50]
@@ -179,25 +190,18 @@ async def fetch_prices(mints: list) -> dict:
                         data = await r.json()
                         for mint in chunk:
                             if mint in data: prices[mint] = float(data[mint]["usdPrice"])
-            
-            # 2. Получаем цену TON через CoinGecko
-            if "COINGECKO_TON" in mints:
+            if "COINGECKO_GRAM" in mints:
                 cg_url = "https://api.coingecko.com/api/v3/simple/price?ids=the-open-network&vs_currencies=usd"
                 async with session.get(cg_url) as r:
                     data = await r.json()
                     if "the-open-network" in data:
-                        prices["COINGECKO_TON"] = float(data["the-open-network"]["usd"])
-                        
-    except Exception as e: 
-        logger.error(f"API error: {e}")
+                        prices["COINGECKO_GRAM"] = float(data["the-open-network"]["usd"])
+    except Exception as e: logger.error(f"API error: {e}")
     return prices
 
 async def process_alerts(is_premium_check: bool):
     async with aiosqlite.connect(DB_PATH) as db:
-        query = """
-            SELECT a.id, a.user_id, a.coin, a.mint, a.condition, a.alert_type, a.target_value, a.initial_price, a.currency, a.last_triggered 
-            FROM alerts a JOIN users u ON a.user_id = u.user_id WHERE u.is_premium = ?
-        """
+        query = "SELECT a.id, a.user_id, a.coin, a.mint, a.condition, a.alert_type, a.target_value, a.initial_price, a.currency, a.last_triggered FROM alerts a JOIN users u ON a.user_id = u.user_id WHERE u.is_premium = ?"
         async with db.execute(query, (1 if is_premium_check else 0,)) as cursor:
             alerts = await cursor.fetchall()
         if not alerts: return
@@ -213,9 +217,9 @@ async def process_alerts(is_premium_check: bool):
             
             current_price = price_usd if currency == "USD" else price_usd * eur_rate
             symbol = "$" if currency == "USD" else "€"
-            triggered = False; text = ""
-            
+            triggered = False
             lang = "ru"
+            text = ""
 
             if a_type == "price":
                 if condition == "above" and current_price >= target: triggered = True
@@ -244,14 +248,12 @@ async def check_whales():
         async with aiohttp.ClientSession() as session:
             async with session.get("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&category=solana-ecosystem&per_page=10") as r:
                 data = await r.json()
-        
         for coin in data:
             change = coin.get('price_change_percentage_1h_in_currency', 0)
             if change and abs(change) >= 5.0:
                 async with aiosqlite.connect(DB_PATH) as db:
                     async with db.execute("SELECT user_id FROM users WHERE is_premium = 1") as cur:
                         users = await cur.fetchall()
-                
                 text = TEXTS["ru"]["whale_alert"].format(coin=coin['symbol'].upper(), change=f"{change:.2f}", price=format_price(coin['current_price']))
                 for (uid,) in users:
                     try: await bot.send_message(uid, text, parse_mode="Markdown")
@@ -276,7 +278,6 @@ async def start_cmd(message: types.Message, command: CommandObject):
     if command.args and command.args.startswith("ref_"):
         try: ref_by = int(command.args.split("_")[1])
         except: pass
-
     async with aiosqlite.connect(DB_PATH) as db:
         async with db.execute("SELECT 1 FROM users WHERE user_id = ?", (user_id,)) as cur:
             if not await cur.fetchone():
@@ -287,7 +288,6 @@ async def start_cmd(message: types.Message, command: CommandObject):
                 kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🇷🇺 Русский", callback_data="setlang_ru"), InlineKeyboardButton(text="🇬🇧 English", callback_data="setlang_en")]])
                 await message.answer_photo(photo=START_PHOTO, caption=TEXTS["ru"]["choose_lang"], reply_markup=kb)
                 return
-
     await message.answer_photo(photo=START_PHOTO, caption=TEXTS["ru"]["welcome"], reply_markup=await get_main_kb(user_id, "ru"))
 
 @dp.callback_query(F.data == "referral")
@@ -299,32 +299,26 @@ async def show_ref(callback: CallbackQuery):
             count = (await cur.fetchone())[0]
     await callback.message.answer(TEXTS["ru"]["ref_text"].format(link=link, count=count), parse_mode="Markdown"); await callback.answer()
 
+# --- ПОРТФЕЛЬ (С ИНСТРУКЦИЕЙ И СВОИМИ АДРЕСАМИ) ---
 @dp.callback_query(F.data == "portfolio")
 async def show_portfolio(callback: CallbackQuery):
     async with aiosqlite.connect(DB_PATH) as db:
-        async with db.execute("SELECT id, coin, amount, buy_price FROM portfolio WHERE user_id = ?", (callback.from_user.id,)) as cur:
+        async with db.execute("SELECT id, coin, mint, amount, buy_price FROM portfolio WHERE user_id = ?", (callback.from_user.id,)) as cur:
             items = await cur.fetchall()
-            
     if not items:
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["portfolio_add"], callback_data="pf_add")]])
         await callback.message.answer(TEXTS["ru"]["portfolio_empty"], reply_markup=kb)
     else:
         await callback.message.answer(TEXTS["ru"]["portfolio_title"], parse_mode="Markdown")
-        mints = [DEFAULT_TOKENS[i[1]] for i in items if i[1] in DEFAULT_TOKENS]
+        mints = [i[2] for i in items if i[2]]
         prices = await fetch_prices(mints)
-        
-        for pf_id, coin, amount, buy_price in items:
-            cur_price = prices.get(DEFAULT_TOKENS.get(coin), 0)
+        for pf_id, coin, mint, amount, buy_price in items:
+            cur_price = prices.get(mint, 0)
             pnl_usd = (cur_price - buy_price) * amount
             pnl_pct = ((cur_price - buy_price) / buy_price) * 100 if buy_price > 0 else 0
-            
-            text = TEXTS["ru"]["pf_item"].format(
-                coin=coin, amount=amount, buy_price=buy_price, 
-                current_price=format_price(cur_price), pnl=f"{pnl_pct:.2f}", pnl_usd=f"{pnl_usd:.2f}"
-            )
+            text = TEXTS["ru"]["pf_item"].format(coin=coin, amount=amount, buy_price=buy_price, current_price=format_price(cur_price), pnl=f"{pnl_pct:.2f}", pnl_usd=f"{pnl_usd:.2f}")
             kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Удалить", callback_data=f"del_pf_{pf_id}")]])
             await callback.message.answer(text, reply_markup=kb, parse_mode="Markdown")
-            
     kb_add = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["portfolio_add"], callback_data="pf_add")]])
     await callback.message.answer("Выбери действие:", reply_markup=kb_add)
     await callback.answer()
@@ -333,20 +327,30 @@ async def show_portfolio(callback: CallbackQuery):
 async def delete_portfolio_item(callback: CallbackQuery):
     pf_id = int(callback.data.split("_")[2])
     async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("DELETE FROM portfolio WHERE id = ? AND user_id = ?", (pf_id, callback.from_user.id))
-        await db.commit()
-    await callback.message.edit_text(TEXTS["ru"]["pf_deleted"])
-    await callback.answer()
+        await db.execute("DELETE FROM portfolio WHERE id = ? AND user_id = ?", (pf_id, callback.from_user.id)); await db.commit()
+    await callback.message.edit_text(TEXTS["ru"]["pf_deleted"]); await callback.answer()
 
 @dp.callback_query(F.data == "pf_add")
 async def pf_add_start(callback: CallbackQuery, state: FSMContext):
-    await callback.message.answer(TEXTS["ru"]["pf_enter_coin"]); await state.set_state(PortfolioState.waiting_for_coin); await callback.answer()
+    await callback.message.answer(TEXTS["ru"]["pf_enter_coin"])
+    await send_coin_instruction(callback.message) # ИНСТРУКЦИЯ
+    await state.set_state(PortfolioState.waiting_for_coin)
+    await callback.answer()
 
 @dp.message(PortfolioState.waiting_for_coin)
 async def pf_coin(message: types.Message, state: FSMContext):
-    coin = message.text.upper().strip()
-    if coin not in DEFAULT_TOKENS: await message.answer("❌ Неверный тикер"); return
-    await state.update_data(coin=coin); await message.answer(TEXTS["ru"]["pf_enter_amount"]); await state.set_state(PortfolioState.waiting_for_amount)
+    text_input = message.text.strip()
+    if text_input.upper() in DEFAULT_TOKENS:
+        coin = text_input.upper()
+        await state.update_data(coin=coin, mint=DEFAULT_TOKENS[coin])
+        await message.answer(TEXTS["ru"]["pf_enter_amount"]); await state.set_state(PortfolioState.waiting_for_amount); return
+    
+    if len(text_input) >= 32 and len(text_input) <= 50:
+        if not await is_user_premium(message.from_user.id): await message.answer(TEXTS["ru"]["coin_not_found"]); return
+        await state.update_data(coin=text_input[:6] + "...", mint=text_input)
+        await message.answer(f"✅ Добавлена: `{text_input}`\n" + TEXTS["ru"]["pf_enter_amount"], parse_mode="Markdown")
+        await state.set_state(PortfolioState.waiting_for_amount)
+    else: await message.answer(TEXTS["ru"]["coin_not_found"])
 
 @dp.message(PortfolioState.waiting_for_amount)
 async def pf_amount(message: types.Message, state: FSMContext):
@@ -360,9 +364,10 @@ async def pf_price(message: types.Message, state: FSMContext):
     except: await message.answer("❌ Введи число"); return
     data = await state.get_data()
     async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("INSERT INTO portfolio (user_id, coin, amount, buy_price) VALUES (?, ?, ?, ?)", (message.from_user.id, data["coin"], data["amount"], price)); await db.commit()
+        await db.execute("INSERT INTO portfolio (user_id, coin, mint, amount, buy_price) VALUES (?, ?, ?, ?, ?)", (message.from_user.id, data["coin"], data["mint"], data["amount"], price)); await db.commit()
     await message.answer(TEXTS["ru"]["pf_added"]); await state.clear()
 
+# --- АЛЕРТЫ (С ИНСТРУКЦИЕЙ) ---
 @dp.callback_query(F.data == "add_alert")
 async def add_alert_start(callback: CallbackQuery, state: FSMContext):
     limit = await get_max_alerts(callback.from_user.id)
@@ -371,7 +376,6 @@ async def add_alert_start(callback: CallbackQuery, state: FSMContext):
             if (await cur.fetchone())[0] >= limit:
                 kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_premium"], callback_data="buy_premium")]])
                 await callback.message.answer(TEXTS["ru"]["limit_reached"].format(limit=limit), reply_markup=kb); await callback.answer(); return
-
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["curr_usd"], callback_data="curr_USD")], [InlineKeyboardButton(text=TEXTS["ru"]["curr_eur"], callback_data="curr_EUR")]])
     await callback.message.answer(TEXTS["ru"]["choose_curr"], reply_markup=kb); await state.set_state(AlertState.waiting_for_currency); await callback.answer()
 
@@ -384,13 +388,9 @@ async def process_currency(callback: CallbackQuery, state: FSMContext):
 @dp.callback_query(AlertState.waiting_for_condition, F.data.startswith("cond_"))
 async def process_condition(callback: CallbackQuery, state: FSMContext):
     cond = callback.data.split("_")[1]
-    
     if cond == "below" and not await is_user_premium(callback.from_user.id):
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_premium"], callback_data="buy_premium")]])
-        await callback.message.answer(TEXTS["ru"]["cond_below_locked"], reply_markup=kb)
-        await callback.answer()
-        return
-
+        await callback.message.answer(TEXTS["ru"]["cond_below_locked"], reply_markup=kb); await callback.answer(); return
     await state.update_data(condition=cond)
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["type_price"], callback_data="type_price")], [InlineKeyboardButton(text=TEXTS["ru"]["type_pct"], callback_data="type_percent")]])
     await callback.message.answer(TEXTS["ru"]["choose_type"], reply_markup=kb); await state.set_state(AlertState.waiting_for_type); await callback.answer()
@@ -398,7 +398,9 @@ async def process_condition(callback: CallbackQuery, state: FSMContext):
 @dp.callback_query(AlertState.waiting_for_type, F.data.startswith("type_"))
 async def process_type(callback: CallbackQuery, state: FSMContext):
     await state.update_data(alert_type=callback.data.split("_")[1])
-    await callback.message.answer(TEXTS["ru"]["enter_coin"]); await state.set_state(AlertState.waiting_for_coin); await callback.answer()
+    await callback.message.answer(TEXTS["ru"]["enter_coin"])
+    await send_coin_instruction(callback.message) # ИНСТРУКЦИЯ
+    await state.set_state(AlertState.waiting_for_coin); await callback.answer()
 
 @dp.message(AlertState.waiting_for_coin)
 async def process_coin(message: types.Message, state: FSMContext):
@@ -406,7 +408,6 @@ async def process_coin(message: types.Message, state: FSMContext):
     if text_input.upper() in DEFAULT_TOKENS:
         await state.update_data(coin=text_input.upper(), mint=DEFAULT_TOKENS[text_input.upper()])
         await ask_for_value(message, state); return
-    
     if len(text_input) >= 32 and len(text_input) <= 50:
         if not await is_user_premium(message.from_user.id): await message.answer(TEXTS["ru"]["coin_not_found"]); return
         await state.update_data(coin=text_input[:6] + "...", mint=text_input)
@@ -424,22 +425,16 @@ async def ask_for_value(message: types.Message, state: FSMContext):
 async def process_value(message: types.Message, state: FSMContext):
     try: val = float(message.text.replace(",", "."))
     except: await message.answer(TEXTS["ru"]["invalid_num"]); return
-    
     data = await state.get_data()
     init_price = 0
     if data["alert_type"] == "percent":
         try:
-            async with aiohttp.ClientSession() as session:
-                # Для процентов тоже нужно получить текущую цену
-                prices = await fetch_prices([data["mint"]])
-                init_price = prices.get(data["mint"], 0)
-                if not init_price: raise Exception("Price not found")
+            prices = await fetch_prices([data["mint"]])
+            init_price = prices.get(data["mint"], 0)
+            if not init_price: raise Exception()
         except: await message.answer(TEXTS["ru"]["price_error"]); return
-
     async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("INSERT INTO alerts (user_id, coin, mint, condition, alert_type, target_value, initial_price, currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", 
-                         (message.from_user.id, data["coin"], data["mint"], data["condition"], data["alert_type"], val, init_price, data["currency"]))
-        await db.commit()
+        await db.execute("INSERT INTO alerts (user_id, coin, mint, condition, alert_type, target_value, initial_price, currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (message.from_user.id, data["coin"], data["mint"], data["condition"], data["alert_type"], val, init_price, data["currency"])); await db.commit()
     await message.answer(TEXTS["ru"]["alert_created"]); await state.clear()
 
 @dp.callback_query(F.data == "list_alerts")
@@ -462,31 +457,17 @@ async def delete_alert(callback: CallbackQuery):
         await db.execute("DELETE FROM alerts WHERE id = ? AND user_id = ?", (int(callback.data.split("_")[1]), callback.from_user.id)); await db.commit()
     await callback.message.edit_text(TEXTS["ru"]["alert_deleted"]); await callback.answer()
 
+# --- ПРЕМИУМ, ЦЕНЫ, СТАТИСТИКА, КИТЫ ---
 @dp.callback_query(F.data == "buy_premium")
 async def buy_premium(callback: CallbackQuery):
     if await is_user_premium(callback.from_user.id): 
-        await callback.message.answer(TEXTS["ru"]["premium_already"])
-        await callback.answer()
-        return
-        
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=TEXTS["ru"]["btn_pay_now"], callback_data="pay_premium")]
-    ])
-    await callback.message.answer(TEXTS["ru"]["premium_sales_page"], reply_markup=kb, parse_mode="Markdown")
-    await callback.answer()
+        await callback.message.answer(TEXTS["ru"]["premium_already"]); await callback.answer(); return
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_pay_now"], callback_data="pay_premium")]])
+    await callback.message.answer(TEXTS["ru"]["premium_sales_page"], reply_markup=kb, parse_mode="Markdown"); await callback.answer()
 
 @dp.callback_query(F.data == "pay_premium")
 async def pay_premium(callback: CallbackQuery):
-    await bot.send_invoice(
-        callback.from_user.id, 
-        title="Premium", 
-        description=TEXTS["ru"]["premium_desc"], 
-        payload="premium", 
-        provider_token="", 
-        currency="XTR", 
-        prices=[LabeledPrice(label="Premium", amount=50)]
-    )
-    await callback.answer()
+    await bot.send_invoice(callback.from_user.id, title="Premium", description=TEXTS["ru"]["premium_desc"], payload="premium", provider_token="", currency="XTR", prices=[LabeledPrice(label="Premium", amount=50)]); await callback.answer()
 
 @dp.pre_checkout_query()
 async def process_pre_checkout(pre_checkout_q: PreCheckoutQuery): await bot.answer_pre_checkout_query(pre_checkout_q.id, ok=True)
@@ -519,89 +500,48 @@ async def top_movers(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "current_price")
 async def current_price_menu(callback: CallbackQuery):
-    buttons = [
-        [InlineKeyboardButton(text="🇺🇸 $ USD", callback_data="price_curr_USD"), InlineKeyboardButton(text="🇪🇺 € EUR", callback_data="price_curr_EUR")]
-    ]
-    
+    buttons = [[InlineKeyboardButton(text="🇺🇸 $ USD", callback_data="price_curr_USD"), InlineKeyboardButton(text="🇪🇺 € EUR", callback_data="price_curr_EUR")]]
     if await is_user_premium(callback.from_user.id):
         buttons.append([InlineKeyboardButton(text=TEXTS["ru"]["btn_price_custom"], callback_data="price_custom")])
-        
-    kb = InlineKeyboardMarkup(inline_keyboard=buttons)
-    await callback.message.answer(TEXTS["ru"]["choose_price_curr"], reply_markup=kb)
-    await callback.answer()
+    await callback.message.answer(TEXTS["ru"]["choose_price_curr"], reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons)); await callback.answer()
 
 @dp.callback_query(F.data.startswith("price_curr_"))
 async def show_current_prices(callback: CallbackQuery):
     currency = callback.data.split("_")[2]
     prices = await fetch_prices(list(DEFAULT_TOKENS.values()))
     if not prices: await callback.message.answer(TEXTS["ru"]["price_error"]); return
-    
     eur_rate = await get_eur_rate()
     symbol = "$" if currency == "USD" else "€"
     curr_name = "USD 🇺🇸" if currency == "USD" else "EUR 🇪🇺"
-    
-    text = f"📊 <b>Текущие цены</b> ({curr_name})\n"
-    text += "➖➖➖➖➖➖➖➖➖➖\n"
-    text += "<code>"
-    
+    text = f"📊 <b>Текущие цены</b> ({curr_name})\n➖➖➖➖➖➖➖➖➖➖\n<code>"
     for ticker, mint in DEFAULT_TOKENS.items():
         if mint in prices:
             final_price = prices[mint] if currency == "USD" else prices[mint] * eur_rate
-            emoji = COIN_EMOJIS.get(ticker, "🪙")
-            price_str = f"{symbol}{format_price(final_price)}"
-            text += f"{emoji} {ticker.ljust(6)} | {price_str}\n"
-            
+            text += f"{COIN_EMOJIS.get(ticker, '🪙')} {ticker.ljust(6)} | {symbol}{format_price(final_price)}\n"
     text += "</code>"
-    await callback.message.answer(text, parse_mode="HTML")
-    await callback.answer()
+    await callback.message.answer(text, parse_mode="HTML"); await callback.answer()
 
 @dp.callback_query(F.data == "price_custom")
 async def ask_custom_price(callback: CallbackQuery, state: FSMContext):
     if not await is_user_premium(callback.from_user.id):
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_premium"], callback_data="buy_premium")]])
-        await callback.message.answer(TEXTS["ru"]["cond_below_locked"], reply_markup=kb)
-        await callback.answer()
-        return
-    
-    instruction = (
-        "🔍 **Как узнать цену любой монеты:**\n\n"
-        "1. Зайди на сайт **dexscreener.com**\n"
-        "2. Найди там нужную монету (например, новую мем-монету).\n"
-        "3. Скопируй её длинный адрес (он начинается с букв и цифр).\n"
-        "4. Отправь этот адрес мне в чат!\n\n"
-        "👇 Вот пример адреса:\n"
-        "`DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`"
-    )
-    
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🌐 Открыть DexScreener", url="https://dexscreener.com/solana")]
-    ])
-    
-    await callback.message.answer(instruction, reply_markup=kb, parse_mode="Markdown")
-    await state.set_state(PriceCheckState.waiting_for_mint)
-    await callback.answer()
+        await callback.message.answer(TEXTS["ru"]["cond_below_locked"], reply_markup=kb); await callback.answer(); return
+    await send_coin_instruction(callback.message) # ИНСТРУКЦИЯ
+    await state.set_state(PriceCheckState.waiting_for_mint); await callback.answer()
 
 @dp.message(PriceCheckState.waiting_for_mint)
 async def process_custom_price(message: types.Message, state: FSMContext):
     mint = message.text.strip()
     if len(mint) < 32 or len(mint) > 50:
-        await message.answer(TEXTS["ru"]["invalid_mint"])
-        return
-        
+        await message.answer(TEXTS["ru"]["invalid_mint"]); return
     prices = await fetch_prices([mint])
     if mint in prices:
         usd_price = prices[mint]
         eur_rate = await get_eur_rate()
         eur_price = usd_price * eur_rate
-        
-        text = f"🪙 Токен: `{mint[:6]}...{mint[-4:]}`\n\n"
-        text += f"💵 Цена: **${format_price(usd_price)}**\n"
-        text += f"💶 Цена: **€{format_price(eur_price)}**"
-        
+        text = f"🪙 Токен: `{mint[:6]}...{mint[-4:]}`\n\n💵 Цена: **${format_price(usd_price)}**\n💶 Цена: **€{format_price(eur_price)}**"
         await message.answer(text, parse_mode="Markdown")
-    else:
-        await message.answer(TEXTS["ru"]["price_not_found"])
-        
+    else: await message.answer(TEXTS["ru"]["price_not_found"])
     await state.clear()
 
 @dp.callback_query(F.data.startswith("setlang_"))
@@ -617,7 +557,7 @@ async def change_lang(callback: CallbackQuery):
     await callback.message.answer(TEXTS["ru"]["choose_lang"], reply_markup=kb); await callback.answer()
 
 async def main():
-    logger.info("Бот запускается (Версия 28: TON Fix)...")
+    logger.info("Бот запускается (Версия 29: GRAM, Инструкции, Blair05)...")
     await init_db()
     scheduler.add_job(check_slow, "interval", seconds=60)
     scheduler.add_job(check_fast, "interval", seconds=10)
