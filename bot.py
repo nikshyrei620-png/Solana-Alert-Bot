@@ -1,4 +1,4 @@
-# Version 17 (Final Checklist)
+# Version 17 (Final Checklist - Phantom Edition)
 import asyncio
 import os
 import aiohttp
@@ -21,7 +21,9 @@ if not BOT_TOKEN:
     exit(1)
 
 ADMIN_IDS = [int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split(",") if x.isdigit()]
-AFFILIATE_LINK = "https://partner.bybit.com/b/ТВОЙ_КОД_ЗДЕСЬ" # <-- ТВОЯ ССЫЛКА
+
+# --- ТВОЯ ССЫЛКА PHANTOM ---
+AFFILIATE_LINK = "https://phantom.com/r/nik658"
 
 DEFAULT_TOKENS = {
     "SOL": "So11111111111111111111111111111111111111112",
@@ -74,7 +76,7 @@ TEXTS = {
         "btn_portfolio": "📁 Портфель", "btn_price": "💵 Текущая цена",
         "btn_top": "🔥 Топ за 24 часа", "btn_ref": "👥 Пригласить друга",
         "btn_stats": "📊 Статистика", "btn_lang": "🌐 Сменить язык",
-        "btn_trade": "💸 Торговать на Bybit", "btn_premium": "⭐ Купить Premium",
+        "btn_trade": "💸 Торговать в Phantom", "btn_premium": "⭐ Купить Premium",
         "choose_lang": "Выбери язык / Choose language:", "lang_set": "🇷🇺 Язык изменен на Русский!",
         "choose_curr": "Выбери валюту для алерта:", "curr_usd": "🇺🇸 В долларах ($)", "curr_eur": "🇪🇺 В евро (€)",
         "choose_cond": "Что должно произойти с ценой?", "cond_above": "📈 Цена вырастет", "cond_below": "📉 Цена упадет (Premium)",
@@ -112,7 +114,7 @@ TEXTS = {
         "btn_portfolio": "📁 Portfolio", "btn_price": "💵 Current Price",
         "btn_top": "🔥 Top 24h", "btn_ref": "👥 Invite a friend",
         "btn_stats": "📊 Stats", "btn_lang": "🌐 Change Language",
-        "btn_trade": "💸 Trade on Bybit", "btn_premium": "⭐ Buy Premium",
+        "btn_trade": "💸 Trade on Phantom", "btn_premium": "⭐ Buy Premium",
         "choose_lang": "Choose language / Выбери язык:", "lang_set": "🇬🇧 Language changed to English!",
         "choose_curr": "Choose currency for the alert:", "curr_usd": "🇺🇸 In dollars ($)", "curr_eur": "🇪🇺 In euros (€)",
         "choose_cond": "What should happen to the price?", "cond_above": "📈 Price goes up", "cond_below": "📉 Price goes down (Premium)",
@@ -194,7 +196,6 @@ async def process_alerts(is_premium_check: bool):
         prices_usd = await fetch_prices(list(set([row[3] for row in alerts])))
         eur_rate = await get_eur_rate()
         now = datetime.utcnow()
-        # Для Premium кулдаун 5 минут, для Free 1 час
         cooldown = timedelta(minutes=5) if is_premium_check else timedelta(hours=1)
 
         for alert_id, user_id, coin, mint, condition, a_type, target, init_price, currency, last_trig in alerts:
@@ -205,7 +206,7 @@ async def process_alerts(is_premium_check: bool):
             symbol = "$" if currency == "USD" else "€"
             triggered = False; text = ""
             
-            lang = "ru" # (Для простоты всегда ru, можно доработать)
+            lang = "ru"
 
             if a_type == "price":
                 if condition == "above" and current_price >= target: triggered = True
@@ -356,7 +357,6 @@ async def process_currency(callback: CallbackQuery, state: FSMContext):
 async def process_condition(callback: CallbackQuery, state: FSMContext):
     cond = callback.data.split("_")[1]
     
-    # ПРОВЕРКА: Алерты на падение только для Premium
     if cond == "below" and not await is_user_premium(callback.from_user.id):
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_premium"], callback_data="buy_premium")]])
         await callback.message.answer(TEXTS["ru"]["cond_below_locked"], reply_markup=kb)
@@ -488,10 +488,10 @@ async def change_lang(callback: CallbackQuery):
     await callback.message.answer(TEXTS["ru"]["choose_lang"], reply_markup=kb); await callback.answer()
 
 async def main():
-    logger.info("Бот запускается (Версия 17: Финальная)...")
+    logger.info("Бот запускается (Версия 17: Phantom Edition)...")
     await init_db()
     scheduler.add_job(check_slow, "interval", seconds=60)
-    scheduler.add_job(check_fast, "interval", seconds=10) # ТЕПЕРЬ 10 СЕКУНД
+    scheduler.add_job(check_fast, "interval", seconds=10)
     scheduler.add_job(check_whales, "interval", minutes=15)
     scheduler.start()
     await dp.start_polling(bot)
