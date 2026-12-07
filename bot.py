@@ -1,4 +1,4 @@
-# Version 17 (Final Checklist - Phantom Edition)
+# Version 17 (Full Suite - Phantom Edition)
 import asyncio
 import os
 import aiohttp
@@ -22,8 +22,8 @@ if not BOT_TOKEN:
 
 ADMIN_IDS = [int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split(",") if x.isdigit()]
 
-# --- ТВОЯ ССЫЛКА PHANTOM ---
-AFFILIATE_LINK = "https://phantom.com/r/blair05"
+# --- ВСТАВЬ СЮДА СВОЮ НОВУЮ ССЫЛКУ PHANTOM ---
+AFFILIATE_LINK = "https://phantom.com/r/ТВОЙ_НОВЫЙ_НИК" 
 
 DEFAULT_TOKENS = {
     "SOL": "So11111111111111111111111111111111111111112",
