@@ -1,4 +1,4 @@
-# Version 3
+# Version 4 
 import asyncio
 import os
 import aiohttp
@@ -17,7 +17,6 @@ if not BOT_TOKEN:
     logger.error("BOT_TOKEN не найден!")
     exit(1)
 
-# База популярных токенов (тикер: mint-адрес)
 TOKENS = {
     "SOL": "So11111111111111111111111111111111111111112",
     "JUP": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
@@ -31,12 +30,10 @@ scheduler = AsyncIOScheduler()
 
 DB_PATH = "alerts.db"
 
-# --- СОСТОЯНИЯ ДЛЯ ДИАЛОГА ---
 class AlertState(StatesGroup):
     waiting_for_coin = State()
     waiting_for_price = State()
 
-# --- РАБОТА С БАЗОЙ ДАННЫХ ---
 async def init_db():
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("""
@@ -50,7 +47,6 @@ async def init_db():
         """)
         await db.commit()
 
-# --- ПРОВЕРКА ЦЕН (ФОНОВАЯ ЗАДАЧА) ---
 async def check_prices():
     async with aiosqlite.connect(DB_PATH) as db:
         async with db.execute("SELECT id, user_id, coin, target_price, last_triggered FROM alerts") as cursor:
@@ -59,14 +55,12 @@ async def check_prices():
         if not alerts:
             return
 
-        # Собираем уникальные монеты для запроса
         coins_to_check = list(set([row[2] for row in alerts]))
         mints = [TOKENS[c] for c in coins_to_check if c in TOKENS]
         
         if not mints:
             return
 
-        # Получаем цены
         prices = {}
         try:
             async with aiohttp.ClientSession() as session:
@@ -81,16 +75,13 @@ async def check_prices():
             logger.error(f"Ошибка API: {e}")
             return
 
-        # Проверяем алерты
         now = datetime.utcnow()
         for alert_id, user_id, coin, target, last_trig in alerts:
             current_price = prices.get(coin)
             if not current_price:
                 continue
 
-            # Если цена достигла цели
             if current_price >= target:
-                # Кулдаун 1 час
                 if last_trig:
                     last_time = datetime.fromisoformat(last_trig)
                     if now - last_time < timedelta(hours=1):
@@ -106,7 +97,6 @@ async def check_prices():
                 except Exception as e:
                     logger.error(f"Не удалось отправить сообщение: {e}")
 
-# --- ХЭНДЛЕРЫ БОТА ---
 @dp.message(CommandStart())
 async def start_cmd(message: types.Message):
     kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -167,12 +157,10 @@ async def list_alerts(callback: types.CallbackQuery):
         await callback.message.answer(text)
     await callback.answer()
 
-# --- ЗАПУСК ---
 async def main():
     logger.info("Бот запускается...")
     await init_db()
     
-    # Запускаем проверку цен каждую минуту
     scheduler.add_job(check_prices, "interval", seconds=60)
     scheduler.start()
     
