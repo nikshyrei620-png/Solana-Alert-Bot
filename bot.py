@@ -1,4 +1,4 @@
-# Version 19 (Custom Mint Price Check for Premium)
+# Version 21 (Premium Sales Page & Custom Coin Instructions)
 import asyncio
 import os
 import aiohttp
@@ -100,11 +100,25 @@ TEXTS = {
         "price_title": "💵 Текущие цены:", "price_error": "Не удалось получить цены.",
         "choose_price_curr": "Выбери валюту для отображения цен:",
         "btn_price_custom": "🔍 Узнать цену по адресу (Premium)",
-        "enter_mint_price": "Отправь мне Mint-адрес монеты, чтобы узнать её текущую цену:",
+        "enter_mint_price": "Отправь мне Mint-адрес монеты (длинный код), чтобы узнать её цену:",
         "invalid_mint": "❌ Неверный формат адреса.",
         "price_not_found": "❌ Не удалось найти цену для этой монеты. Проверь адрес.",
         "top_title": "🔥 Топ движения за 24 часа:", "top_error": "Не удалось получить данные.",
         "stats_text": "📊 **Статистика:**\n👥 Юзеров: {users}\n⭐ Premium: {premium}\n📋 Алертов: {alerts}",
+        
+        "premium_sales_page": (
+            "⭐ **Premium доступ**\n\n"
+            "Всего за 50 Stars (≈ $1) ты получаешь:\n\n"
+            "♾ **Безлимитные алерты** (вместо 3 штук)\n"
+            "🔍 **Любые монеты** по адресу (даже те, что вышли вчера)\n"
+            "⚡️ **Скорость 10 секунд** (обычные — 60 секунд)\n"
+            "📉 **Алерты на падение** (лови откаты)\n"
+            "🐋 **Сигналы о китах** (резкие движения цен)\n"
+            "⏱ **Кулдаун 5 минут** (вместо 1 часа)\n\n"
+            "👇 Жми кнопку ниже, чтобы оплатить!"
+        ),
+        "btn_pay_now": "💳 Оплатить 50 Stars",
+        
         "premium_desc": "Premium: Безлимит, любые монеты, скорость 10 сек, алерты на падение, сигналы о китах!",
         "premium_success": "🎉 Спасибо! Premium активирован!",
         "limit_reached": "⚠️ Ты достиг лимита алертов ({limit} шт).\nКупи Premium или пригласи друга!",
@@ -148,6 +162,20 @@ TEXTS = {
         "price_not_found": "❌ Could not find price for this coin. Check the address.",
         "top_title": "🔥 Top 24h movers:", "top_error": "Failed to fetch data.",
         "stats_text": "📊 **Bot Stats:**\n👥 Users: {users}\n⭐ Premium: {premium}\n📋 Total alerts: {alerts}",
+        
+        "premium_sales_page": (
+            "⭐ **Premium Access**\n\n"
+            "For just 50 Stars you get:\n\n"
+            "♾ **Unlimited alerts** (instead of 3)\n"
+            "🔍 **Any coin by address** (even newly launched)\n"
+            "⚡️ **10-second speed** (free is 60s)\n"
+            "📉 **Price drop alerts** (catch the dips)\n"
+            "🐋 **Whale signals** (big market moves)\n"
+            "⏱ **5-minute cooldown** (instead of 1 hour)\n\n"
+            "👇 Click below to pay!"
+        ),
+        "btn_pay_now": "💳 Pay 50 Stars",
+        
         "premium_desc": "Premium: Unlimited, any coin, 10s checks, price drop alerts, whale signals!",
         "premium_success": "🎉 Thank you! Premium activated!",
         "limit_reached": "⚠️ Alert limit reached ({limit}).\nBuy Premium or invite a friend!",
@@ -449,8 +477,29 @@ async def delete_alert(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "buy_premium")
 async def buy_premium(callback: CallbackQuery):
-    if await is_user_premium(callback.from_user.id): await callback.message.answer(TEXTS["ru"]["premium_already"]); await callback.answer(); return
-    await bot.send_invoice(callback.from_user.id, title="Premium", description=TEXTS["ru"]["premium_desc"], payload="premium", provider_token="", currency="XTR", prices=[LabeledPrice(label="Premium", amount=50)]); await callback.answer()
+    if await is_user_premium(callback.from_user.id): 
+        await callback.message.answer(TEXTS["ru"]["premium_already"])
+        await callback.answer()
+        return
+        
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=TEXTS["ru"]["btn_pay_now"], callback_data="pay_premium")]
+    ])
+    await callback.message.answer(TEXTS["ru"]["premium_sales_page"], reply_markup=kb, parse_mode="Markdown")
+    await callback.answer()
+
+@dp.callback_query(F.data == "pay_premium")
+async def pay_premium(callback: CallbackQuery):
+    await bot.send_invoice(
+        callback.from_user.id, 
+        title="Premium", 
+        description=TEXTS["ru"]["premium_desc"], 
+        payload="premium", 
+        provider_token="", 
+        currency="XTR", 
+        prices=[LabeledPrice(label="Premium", amount=50)]
+    )
+    await callback.answer()
 
 @dp.pre_checkout_query()
 async def process_pre_checkout(pre_checkout_q: PreCheckoutQuery): await bot.answer_pre_checkout_query(pre_checkout_q.id, ok=True)
@@ -481,7 +530,6 @@ async def top_movers(callback: CallbackQuery):
     except: await callback.message.answer(TEXTS["ru"]["top_error"])
     await callback.answer()
 
-# --- ОБНОВЛЕННОЕ МЕНЮ ТЕКУЩЕЙ ЦЕНЫ ---
 @dp.callback_query(F.data == "current_price")
 async def current_price_menu(callback: CallbackQuery):
     buttons = [
@@ -513,7 +561,6 @@ async def show_current_prices(callback: CallbackQuery):
     await callback.message.answer(text, parse_mode="Markdown")
     await callback.answer()
 
-# --- НОВЫЙ ХЭНДЛЕР ДЛЯ ВВОДА КАСТОМНОГО АДРЕСА ---
 @dp.callback_query(F.data == "price_custom")
 async def ask_custom_price(callback: CallbackQuery, state: FSMContext):
     if not await is_user_premium(callback.from_user.id):
@@ -522,7 +569,21 @@ async def ask_custom_price(callback: CallbackQuery, state: FSMContext):
         await callback.answer()
         return
     
-    await callback.message.answer(TEXTS["ru"]["enter_mint_price"])
+    instruction = (
+        "🔍 **Как узнать цену любой монеты:**\n\n"
+        "1. Зайди на сайт **dexscreener.com**\n"
+        "2. Найди там нужную монету (например, новую мем-монету).\n"
+        "3. Скопируй её длинный адрес (он начинается с букв и цифр).\n"
+        "4. Отправь этот адрес мне в чат!\n\n"
+        "👇 Вот пример адреса:\n"
+        "`DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`"
+    )
+    
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🌐 Открыть DexScreener", url="https://dexscreener.com/solana")]
+    ])
+    
+    await callback.message.answer(instruction, reply_markup=kb, parse_mode="Markdown")
     await state.set_state(PriceCheckState.waiting_for_mint)
     await callback.answer()
 
@@ -562,7 +623,7 @@ async def change_lang(callback: CallbackQuery):
     await callback.message.answer(TEXTS["ru"]["choose_lang"], reply_markup=kb); await callback.answer()
 
 async def main():
-    logger.info("Бот запускается (Версия 19: Кастомная цена)...")
+    logger.info("Бот запускается (Версия 21: Продажа Премиума)...")
     await init_db()
     scheduler.add_job(check_slow, "interval", seconds=60)
     scheduler.add_job(check_fast, "interval", seconds=10)
