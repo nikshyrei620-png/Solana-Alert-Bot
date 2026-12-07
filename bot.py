@@ -1,4 +1,4 @@
-# Version 24 (Added BTC, ETH, TRUMP, GRAM to Free Tier)
+# Version 27 (Beautiful Price Table UI)
 import asyncio
 import os
 import aiohttp
@@ -26,16 +26,27 @@ ADMIN_IDS = [int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split("
 AFFILIATE_LINK = "https://phantom.com/r/nik658" 
 START_PHOTO = "https://images.unsplash.com/photo-1621416894569-0f39ed31d247?q=80&w=1000&auto=format&fit=crop"
 
-# ОБНОВЛЕННЫЙ СПИСОК МОНЕТ ДЛЯ БЕСПЛАТНОЙ ВЕРСИИ
 DEFAULT_TOKENS = {
     "SOL": "So11111111111111111111111111111111111111112",
     "JUP": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
-    "BTC": "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh", # Wrapped BTC
-    "ETH": "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", # Wrapped ETH
-    "TRUMP": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN", # Trump coin
-    "GRAM": "EQBE4g7r9D8tZ3uYtXwqYxUq3rJ8tZ3uYtXwqYxUq3rJ8t", # Wrapped TON (GRAM)
+    "BTC": "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh", 
+    "ETH": "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", 
+    "TRUMP": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN", 
+    "TON": "EQBE4g7r9D8tZ3uYtXwqYxUq3rJ8tZ3uYtXwqYxUq3rJ8t", 
     "BONK": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
     "WIF": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"
+}
+
+# Красивые иконки для каждой монеты
+COIN_EMOJIS = {
+    "SOL": "🟣",
+    "JUP": "🪐",
+    "BTC": "₿",
+    "ETH": "💎",
+    "TRUMP": "🇺🇸",
+    "TON": "💠",
+    "BONK": "🦴",
+    "WIF": "🐶"
 }
 
 bot = Bot(token=BOT_TOKEN)
@@ -91,8 +102,8 @@ TEXTS = {
         "choose_cond": "Что должно произойти с ценой?", "cond_above": "📈 Цена вырастет", "cond_below": "📉 Цена упадет (Premium)",
         "cond_below_locked": "⚠️ Алерты на падение цены доступны только в Premium!",
         "choose_type": "Как задать цель?", "type_price": "💵 По цене", "type_pct": "📊 По проценту",
-        "enter_coin": "Введи тикер: SOL, JUP, BTC, ETH, TRUMP, GRAM, BONK, WIF\nИли отправь Mint-адрес (Premium):",
-        "coin_not_found": "❌ Монета не найдена. Попробуй: SOL, JUP, BTC, ETH, TRUMP, GRAM, BONK, WIF",
+        "enter_coin": "Введи тикер: SOL, JUP, BTC, ETH, TRUMP, TON, BONK, WIF\nИли отправь Mint-адрес (Premium):",
+        "coin_not_found": "❌ Монета не найдена. Попробуй: SOL, JUP, BTC, ETH, TRUMP, TON, BONK, WIF",
         "enter_price": "Введи целевую цену для {coin} в {symbol} (например: 150.5):",
         "enter_pct": "Введи процент изменения для {coin} (например: 5):",
         "invalid_num": "❌ Ошибка. Введи число:",
@@ -102,7 +113,7 @@ TEXTS = {
         "alert_pct": "🔔 **{coin}** изменился на {pct:.2f}%!\nЦена: {symbol}{current_price}",
         "my_alerts_empty": "У тебя пока нет активных алертов.",
         "alert_deleted": "🗑 Алерт удален.",
-        "price_title": "💵 Текущие цены:", "price_error": "Не удалось получить цены.",
+        "price_title": "💵 Текущие цены", "price_error": "Не удалось получить цены.",
         "choose_price_curr": "Выбери валюту для отображения цен:",
         "btn_price_custom": "🔍 Узнать цену по адресу (Premium)",
         "enter_mint_price": "Отправь мне Mint-адрес монеты, чтобы узнать её цену:",
@@ -507,6 +518,7 @@ async def current_price_menu(callback: CallbackQuery):
     await callback.message.answer(TEXTS["ru"]["choose_price_curr"], reply_markup=kb)
     await callback.answer()
 
+# --- КРАСИВЫЙ ИНТЕРФЕЙС ЦЕН (ТАБЛИЦА) ---
 @dp.callback_query(F.data.startswith("price_curr_"))
 async def show_current_prices(callback: CallbackQuery):
     currency = callback.data.split("_")[2]
@@ -515,14 +527,26 @@ async def show_current_prices(callback: CallbackQuery):
     
     eur_rate = await get_eur_rate()
     symbol = "$" if currency == "USD" else "€"
+    curr_name = "USD 🇺🇸" if currency == "USD" else "EUR 🇪🇺"
     
-    text = TEXTS["ru"]["price_title"] + "\n\n"
+    # Формируем красивый заголовок
+    text = f"📊 <b>Текущие цены</b> ({curr_name})\n"
+    text += "➖➖➖➖➖➖➖➖➖➖\n"
+    text += "<code>"
+    
     for ticker, mint in DEFAULT_TOKENS.items():
         if mint in prices:
             final_price = prices[mint] if currency == "USD" else prices[mint] * eur_rate
-            text += f"🪙 **{ticker}**: {symbol}{format_price(final_price)}\n"
+            emoji = COIN_EMOJIS.get(ticker, "🪙")
             
-    await callback.message.answer(text, parse_mode="Markdown")
+            # Форматируем цену и выравниваем строку
+            price_str = f"{symbol}{format_price(final_price)}"
+            # ljust делает так, чтобы текст был ровным
+            text += f"{emoji} {ticker.ljust(6)} | {price_str}\n"
+            
+    text += "</code>"
+    
+    await callback.message.answer(text, parse_mode="HTML")
     await callback.answer()
 
 @dp.callback_query(F.data == "price_custom")
@@ -587,7 +611,7 @@ async def change_lang(callback: CallbackQuery):
     await callback.message.answer(TEXTS["ru"]["choose_lang"], reply_markup=kb); await callback.answer()
 
 async def main():
-    logger.info("Бот запускается (Версия 24: BTC, ETH, TRUMP)...")
+    logger.info("Бот запускается (Версия 27: Красивый интерфейс)...")
     await init_db()
     scheduler.add_job(check_slow, "interval", seconds=60)
     scheduler.add_job(check_fast, "interval", seconds=10)
