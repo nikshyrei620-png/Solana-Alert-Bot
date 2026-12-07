@@ -1,4 +1,4 @@
-# Version 17 (Full Suite - Phantom Edition)
+# Version 18 (Photo Welcome, No "Solana" in greeting, Price Currency Choice)
 import asyncio
 import os
 import aiohttp
@@ -22,8 +22,10 @@ if not BOT_TOKEN:
 
 ADMIN_IDS = [int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split(",") if x.isdigit()]
 
-# --- ВСТАВЬ СЮДА СВОЮ НОВУЮ ССЫЛКУ PHANTOM ---
-AFFILIATE_LINK = "https://phantom.com/r/blair05" 
+AFFILIATE_LINK = "https://phantom.com/r/nik658" # ЗАМЕНИ НА СВОЮ ССЫЛКУ
+
+# Ссылка на картинку для приветствия (можешь заменить на свою)
+START_PHOTO = "https://images.unsplash.com/photo-1621416894569-0f39ed31d247?q=80&w=1000&auto=format&fit=crop"
 
 DEFAULT_TOKENS = {
     "SOL": "So11111111111111111111111111111111111111112",
@@ -71,7 +73,7 @@ async def get_max_alerts(user_id: int) -> int:
 
 TEXTS = {
     "ru": {
-        "welcome": "👋 Привет! Я слежу за криптовалютой на Solana.\nВыбери действие:",
+        "welcome": "👋 Привет! Я слежу за криптовалютой.\nВыбери действие:",
         "btn_add": "➕ Добавить алерт", "btn_list": "📋 Мои алерты",
         "btn_portfolio": "📁 Портфель", "btn_price": "💵 Текущая цена",
         "btn_top": "🔥 Топ за 24 часа", "btn_ref": "👥 Пригласить друга",
@@ -93,7 +95,8 @@ TEXTS = {
         "alert_pct": "🔔 **{coin}** изменился на {pct:.2f}%!\nЦена: {symbol}{current_price}",
         "my_alerts_empty": "У тебя пока нет активных алертов.",
         "alert_deleted": "🗑 Алерт удален.",
-        "price_title": "💵 Текущие цены на Solana:", "price_error": "Не удалось получить цены.",
+        "price_title": "💵 Текущие цены:", "price_error": "Не удалось получить цены.",
+        "choose_price_curr": "Выбери валюту для отображения цен:",
         "top_title": "🔥 Топ движения за 24 часа:", "top_error": "Не удалось получить данные.",
         "stats_text": "📊 **Статистика:**\n👥 Юзеров: {users}\n⭐ Premium: {premium}\n📋 Алертов: {alerts}",
         "premium_desc": "Premium: Безлимит, любые монеты, скорость 10 сек, алерты на падение, сигналы о китах!",
@@ -109,7 +112,7 @@ TEXTS = {
         "whale_alert": "🐋 **КИТ-АЛЕРТ!**\n**{coin}** двинулась на {change}% за 15 минут!\nЦена: ${price}"
     },
     "en": {
-        "welcome": "👋 Hello! I track Solana cryptocurrencies.\nChoose an action:",
+        "welcome": "👋 Hello! I track cryptocurrencies.\nChoose an action:",
         "btn_add": "➕ Add Alert", "btn_list": "📋 My Alerts",
         "btn_portfolio": "📁 Portfolio", "btn_price": "💵 Current Price",
         "btn_top": "🔥 Top 24h", "btn_ref": "👥 Invite a friend",
@@ -131,7 +134,8 @@ TEXTS = {
         "alert_pct": "🔔 **{coin}** changed by {pct:.2f}%!\nPrice: {symbol}{current_price}",
         "my_alerts_empty": "You have no active alerts yet.",
         "alert_deleted": "🗑 Alert deleted.",
-        "price_title": "💵 Current Solana prices:", "price_error": "Failed to fetch prices.",
+        "price_title": "💵 Current prices:", "price_error": "Failed to fetch prices.",
+        "choose_price_curr": "Choose currency for prices:",
         "top_title": "🔥 Top 24h movers:", "top_error": "Failed to fetch data.",
         "stats_text": "📊 **Bot Stats:**\n👥 Users: {users}\n⭐ Premium: {premium}\n📋 Total alerts: {alerts}",
         "premium_desc": "Premium: Unlimited, any coin, 10s checks, price drop alerts, whale signals!",
@@ -276,9 +280,12 @@ async def start_cmd(message: types.Message, command: CommandObject):
                     await db.execute("UPDATE users SET ref_count = ref_count + 1 WHERE user_id = ?", (ref_by,))
                 await db.commit()
                 kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🇷🇺 Русский", callback_data="setlang_ru"), InlineKeyboardButton(text="🇬🇧 English", callback_data="setlang_en")]])
-                await message.answer(TEXTS["ru"]["choose_lang"], reply_markup=kb); return
+                # Отправляем картинку и просим выбрать язык
+                await message.answer_photo(photo=START_PHOTO, caption=TEXTS["ru"]["choose_lang"], reply_markup=kb)
+                return
 
-    await message.answer(TEXTS["ru"]["welcome"], reply_markup=await get_main_kb(user_id, "ru"))
+    # Отправляем картинку с главным меню
+    await message.answer_photo(photo=START_PHOTO, caption=TEXTS["ru"]["welcome"], reply_markup=await get_main_kb(user_id, "ru"))
 
 @dp.callback_query(F.data == "referral")
 async def show_ref(callback: CallbackQuery):
@@ -466,14 +473,32 @@ async def top_movers(callback: CallbackQuery):
     except: await callback.message.answer(TEXTS["ru"]["top_error"])
     await callback.answer()
 
+# --- ОБНОВЛЕННЫЙ ХЭНДЛЕР ТЕКУЩЕЙ ЦЕНЫ ---
 @dp.callback_query(F.data == "current_price")
-async def current_price(callback: CallbackQuery):
+async def current_price_menu(callback: CallbackQuery):
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🇺🇸 $ USD", callback_data="price_curr_USD"), InlineKeyboardButton(text="🇪🇺 € EUR", callback_data="price_curr_EUR")]
+    ])
+    await callback.message.answer(TEXTS["ru"]["choose_price_curr"], reply_markup=kb)
+    await callback.answer()
+
+@dp.callback_query(F.data.startswith("price_curr_"))
+async def show_current_prices(callback: CallbackQuery):
+    currency = callback.data.split("_")[2]
     prices = await fetch_prices(list(DEFAULT_TOKENS.values()))
     if not prices: await callback.message.answer(TEXTS["ru"]["price_error"]); return
+    
+    eur_rate = await get_eur_rate()
+    symbol = "$" if currency == "USD" else "€"
+    
     text = TEXTS["ru"]["price_title"] + "\n\n"
     for ticker, mint in DEFAULT_TOKENS.items():
-        if mint in prices: text += f"🪙 **{ticker}**: ${format_price(prices[mint])}\n"
-    await callback.message.answer(text, parse_mode="Markdown"); await callback.answer()
+        if mint in prices:
+            final_price = prices[mint] if currency == "USD" else prices[mint] * eur_rate
+            text += f"🪙 **{ticker}**: {symbol}{format_price(final_price)}\n"
+            
+    await callback.message.answer(text, parse_mode="Markdown")
+    await callback.answer()
 
 @dp.callback_query(F.data.startswith("setlang_"))
 async def process_setlang(callback: CallbackQuery):
@@ -488,7 +513,7 @@ async def change_lang(callback: CallbackQuery):
     await callback.message.answer(TEXTS["ru"]["choose_lang"], reply_markup=kb); await callback.answer()
 
 async def main():
-    logger.info("Бот запускается (Версия 17: Phantom Edition)...")
+    logger.info("Бот запускается (Версия 18: Фото и Выбор валюты)...")
     await init_db()
     scheduler.add_job(check_slow, "interval", seconds=60)
     scheduler.add_job(check_fast, "interval", seconds=10)
