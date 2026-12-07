@@ -1,4 +1,4 @@
-# Version 27 (Beautiful Price Table UI)
+# Version 28 (Fixed TON price fetching via CoinGecko)
 import asyncio
 import os
 import aiohttp
@@ -22,31 +22,24 @@ if not BOT_TOKEN:
 
 ADMIN_IDS = [int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split(",") if x.isdigit()]
 
-# --- НЕ ЗАБУДЬ ЗАМЕНИТЬ НА СВОЮ ССЫЛКУ PHANTOM ---
 AFFILIATE_LINK = "https://phantom.com/r/nik658" 
 START_PHOTO = "https://images.unsplash.com/photo-1621416894569-0f39ed31d247?q=80&w=1000&auto=format&fit=crop"
 
+# ОБНОВЛЕННЫЙ СПИСОК: TON теперь имеет специальный маркер
 DEFAULT_TOKENS = {
     "SOL": "So11111111111111111111111111111111111111112",
     "JUP": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
     "BTC": "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh", 
     "ETH": "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", 
     "TRUMP": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN", 
-    "TON": "EQBE4g7r9D8tZ3uYtXwqYxUq3rJ8tZ3uYtXwqYxUq3rJ8t", 
+    "TON": "COINGECKO_TON", # Специальный маркер для TON
     "BONK": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
     "WIF": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"
 }
 
-# Красивые иконки для каждой монеты
 COIN_EMOJIS = {
-    "SOL": "🟣",
-    "JUP": "🪐",
-    "BTC": "₿",
-    "ETH": "💎",
-    "TRUMP": "🇺🇸",
-    "TON": "💠",
-    "BONK": "🦴",
-    "WIF": "🐶"
+    "SOL": "🟣", "JUP": "🪐", "BTC": "₿", "ETH": "💎",
+    "TRUMP": "🇺🇸", "TON": "💠", "BONK": "🦴", "WIF": "🐶"
 }
 
 bot = Bot(token=BOT_TOKEN)
@@ -167,19 +160,36 @@ async def get_eur_rate():
                 return float((await r.json())["rates"]["EUR"])
     except: return 0.92
 
+# --- ОБНОВЛЕННАЯ ФУНКЦИЯ ПОЛУЧЕНИЯ ЦЕН (с поддержкой TON) ---
 async def fetch_prices(mints: list) -> dict:
     prices = {}
     if not mints: return prices
+    
+    # Отделяем TON от остальных монет Solana
+    jupiter_mints = [m for m in mints if m != "COINGECKO_TON"]
+
     try:
         async with aiohttp.ClientSession() as session:
-            for i in range(0, len(mints), 50):
-                chunk = mints[i:i+50]
-                url = f"https://api.jup.ag/price/v3?ids={','.join(chunk)}"
-                async with session.get(url) as r:
+            # 1. Получаем цены Solana-монет через Jupiter
+            if jupiter_mints:
+                for i in range(0, len(jupiter_mints), 50):
+                    chunk = jupiter_mints[i:i+50]
+                    url = f"https://api.jup.ag/price/v3?ids={','.join(chunk)}"
+                    async with session.get(url) as r:
+                        data = await r.json()
+                        for mint in chunk:
+                            if mint in data: prices[mint] = float(data[mint]["usdPrice"])
+            
+            # 2. Получаем цену TON через CoinGecko
+            if "COINGECKO_TON" in mints:
+                cg_url = "https://api.coingecko.com/api/v3/simple/price?ids=the-open-network&vs_currencies=usd"
+                async with session.get(cg_url) as r:
                     data = await r.json()
-                    for mint in chunk:
-                        if mint in data: prices[mint] = float(data[mint]["usdPrice"])
-    except Exception as e: logger.error(f"API error: {e}")
+                    if "the-open-network" in data:
+                        prices["COINGECKO_TON"] = float(data["the-open-network"]["usd"])
+                        
+    except Exception as e: 
+        logger.error(f"API error: {e}")
     return prices
 
 async def process_alerts(is_premium_check: bool):
@@ -420,8 +430,10 @@ async def process_value(message: types.Message, state: FSMContext):
     if data["alert_type"] == "percent":
         try:
             async with aiohttp.ClientSession() as session:
-                async with session.get(f"https://api.jup.ag/price/v3?ids={data['mint']}") as r:
-                    init_price = float((await r.json())[data["mint"]]["usdPrice"])
+                # Для процентов тоже нужно получить текущую цену
+                prices = await fetch_prices([data["mint"]])
+                init_price = prices.get(data["mint"], 0)
+                if not init_price: raise Exception("Price not found")
         except: await message.answer(TEXTS["ru"]["price_error"]); return
 
     async with aiosqlite.connect(DB_PATH) as db:
@@ -518,7 +530,6 @@ async def current_price_menu(callback: CallbackQuery):
     await callback.message.answer(TEXTS["ru"]["choose_price_curr"], reply_markup=kb)
     await callback.answer()
 
-# --- КРАСИВЫЙ ИНТЕРФЕЙС ЦЕН (ТАБЛИЦА) ---
 @dp.callback_query(F.data.startswith("price_curr_"))
 async def show_current_prices(callback: CallbackQuery):
     currency = callback.data.split("_")[2]
@@ -529,7 +540,6 @@ async def show_current_prices(callback: CallbackQuery):
     symbol = "$" if currency == "USD" else "€"
     curr_name = "USD 🇺🇸" if currency == "USD" else "EUR 🇪🇺"
     
-    # Формируем красивый заголовок
     text = f"📊 <b>Текущие цены</b> ({curr_name})\n"
     text += "➖➖➖➖➖➖➖➖➖➖\n"
     text += "<code>"
@@ -538,14 +548,10 @@ async def show_current_prices(callback: CallbackQuery):
         if mint in prices:
             final_price = prices[mint] if currency == "USD" else prices[mint] * eur_rate
             emoji = COIN_EMOJIS.get(ticker, "🪙")
-            
-            # Форматируем цену и выравниваем строку
             price_str = f"{symbol}{format_price(final_price)}"
-            # ljust делает так, чтобы текст был ровным
             text += f"{emoji} {ticker.ljust(6)} | {price_str}\n"
             
     text += "</code>"
-    
     await callback.message.answer(text, parse_mode="HTML")
     await callback.answer()
 
@@ -611,7 +617,7 @@ async def change_lang(callback: CallbackQuery):
     await callback.message.answer(TEXTS["ru"]["choose_lang"], reply_markup=kb); await callback.answer()
 
 async def main():
-    logger.info("Бот запускается (Версия 27: Красивый интерфейс)...")
+    logger.info("Бот запускается (Версия 28: TON Fix)...")
     await init_db()
     scheduler.add_job(check_slow, "interval", seconds=60)
     scheduler.add_job(check_fast, "interval", seconds=10)
