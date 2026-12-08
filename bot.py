@@ -1,4 +1,4 @@
-# Version 30 (Beautiful Portfolio, Currency Choice for Portfolio)
+# Version 33 (Inline Pause Button for Auto-Price)
 import asyncio
 import os
 import aiohttp
@@ -22,7 +22,6 @@ if not BOT_TOKEN:
 
 ADMIN_IDS = [int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split(",") if x.isdigit()]
 
-# --- ОБНОВЛЕНА ССЫЛКА PHANTOM ---
 AFFILIATE_LINK = "https://phantom.com/r/blair05" 
 START_PHOTO = "https://images.unsplash.com/photo-1621416894569-0f39ed31d247?q=80&w=1000&auto=format&fit=crop"
 
@@ -87,7 +86,7 @@ async def send_coin_instruction(message: types.Message):
     text = (
         "🔍 **Как найти адрес любой монеты:**\n\n"
         "1. Нажми кнопку ниже, чтобы открыть **DexScreener**.\n"
-        "2. Найди там нужную монету (например, новую мем-монету).\n"
+        "2. Найди там нужную монету.\n"
         "3. Скопируй её длинный адрес (он начинается с букв и цифр).\n"
         "4. Отправь этот адрес мне в чат!\n\n"
         "👇 Вот пример адреса:\n"
@@ -103,6 +102,7 @@ TEXTS = {
         "welcome": "👋 Привет! Я слежу за криптовалютой.\nВыбери действие:",
         "btn_add": "➕ Добавить алерт", "btn_list": "📋 Мои алерты",
         "btn_portfolio": "📁 Портфель", "btn_price": "💵 Текущая цена",
+        "btn_auto": "⏱ Авто-цена (5 мин)",
         "btn_top": "🔥 Топ за 24 часа", "btn_ref": "👥 Пригласить друга",
         "btn_stats": "📊 Статистика", "btn_lang": "🌐 Сменить язык",
         "btn_trade": "💸 Торговать в Phantom", "btn_premium": "⭐ Купить Premium",
@@ -133,11 +133,11 @@ TEXTS = {
             "⭐ **Premium доступ**\n\n"
             "Всего за 50 Stars (≈ $1) ты получаешь:\n\n"
             "♾ **Безлимитные алерты** (вместо 3 штук)\n"
-            "🔍 **Любые монеты** по адресу (даже те, что вышли вчера)\n"
+            "🔍 **Любые монеты** по адресу\n"
             "⚡️ **Скорость 10 секунд** (обычные — 60 секунд)\n"
             "📉 **Алерты на падение** (лови откаты)\n"
-            "🐋 **Сигналы о китах** (резкие движения цен)\n"
-            "⏱ **Кулдаун 5 минут** (вместо 1 часа)\n\n"
+            "🐋 **Сигналы о китах**\n"
+            "⏱ **Безлимитные Авто-цены**\n\n"
             "👇 Жми кнопку ниже, чтобы оплатить!"
         ),
         "btn_pay_now": "💳 Оплатить 50 Stars",
@@ -155,7 +155,20 @@ TEXTS = {
         "pf_added": "✅ Монета добавлена в портфель!",
         "pf_deleted": "🗑 Монета удалена из портфеля.",
         "pf_item": "📦 <b>{coin}</b>\n\n🔹 Куплено: {amount} шт. по {symbol}{buy_price}\n🔸 Сейчас: {symbol}{current_price}\n📊 PnL: <b>{pnl}%</b> ({pnl_usd}{symbol})",
-        "whale_alert": "🐋 **КИТ-АЛЕРТ!**\n**{coin}** двинулась на {change}% за 15 минут!\nЦена: ${price}"
+        "whale_alert": "🐋 **КИТ-АЛЕРТ!**\n**{coin}** двинулась на {change}% за 15 минут!\nЦена: ${price}",
+        
+        "auto_price_title": "⏱ **Авто-цена**\n\nВыбери монету из списка ниже, и я буду присылать тебе её цену каждые 5 минут!",
+        "auto_price_list": "⏱ **Твои Авто-цены:**\n\nНажми 🟢/🔴 чтобы включить или выключить уведомления.",
+        "auto_price_created": "✅ Подписка оформлена!\nЯ буду присылать цену {coin} каждые 5 минут.",
+        "auto_price_msg": "⏱ **Авто-цена**\n\n🪙 {coin}: {symbol}{price}",
+        "auto_price_deleted": "🗑 Авто-цена удалена.",
+        "auto_price_limit": "⚠️ Бесплатно можно следить только за 1 монетой (Авто-цена).\nКупи Premium для безлимита!",
+        "auto_already": "⚠️ Ты уже подписан на {coin}.",
+        "auto_add_new": "➕ Добавить монету",
+        "auto_paused": "🔴 Выкл",
+        "auto_active": "🟢 Вкл",
+        "auto_paused_msg": "⏸ Уведомления для {coin} приостановлены.",
+        "auto_resumed_msg": "▶️ Уведомления для {coin} возобновлены."
     }
 }
 
@@ -164,11 +177,13 @@ async def init_db():
         await db.execute("DROP TABLE IF EXISTS users")
         await db.execute("DROP TABLE IF EXISTS alerts")
         await db.execute("DROP TABLE IF EXISTS portfolio")
+        await db.execute("DROP TABLE IF EXISTS auto_prices")
         
         await db.execute("""CREATE TABLE users (user_id INTEGER PRIMARY KEY, lang TEXT DEFAULT 'ru', is_premium INTEGER DEFAULT 0, referred_by INTEGER, ref_count INTEGER DEFAULT 0)""")
         await db.execute("""CREATE TABLE alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, coin TEXT, mint TEXT, condition TEXT, alert_type TEXT, target_value REAL, initial_price REAL, currency TEXT, last_triggered TEXT)""")
-        # ОБНОВЛЕННАЯ БД ПОРТФЕЛЯ (добавлена currency)
         await db.execute("""CREATE TABLE portfolio (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, coin TEXT, mint TEXT, amount REAL, buy_price REAL, currency TEXT)""")
+        await db.execute("""CREATE TABLE auto_prices (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, coin TEXT, mint TEXT, is_active INTEGER DEFAULT 1, last_sent TEXT)""")
+        
         for admin_id in ADMIN_IDS:
             await db.execute("INSERT INTO users (user_id, is_premium) VALUES (?, 1) ON CONFLICT(user_id) DO UPDATE SET is_premium = 1", (admin_id,))
         await db.commit()
@@ -203,6 +218,30 @@ async def fetch_prices(mints: list) -> dict:
     except Exception as e: logger.error(f"API error: {e}")
     return prices
 
+async def check_auto_prices():
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT id, user_id, coin, mint, last_sent FROM auto_prices WHERE is_active = 1") as cursor:
+            subs = await cursor.fetchall()
+        if not subs: return
+
+        prices = await fetch_prices(list(set([row[3] for row in subs])))
+        now = datetime.utcnow()
+
+        for sub_id, user_id, coin, mint, last_sent in subs:
+            price_usd = prices.get(mint)
+            if not price_usd: continue
+            
+            if not last_sent or (now - datetime.fromisoformat(last_sent)) >= timedelta(minutes=5):
+                text = TEXTS["ru"]["auto_price_msg"].format(coin=coin, symbol="$", price=format_price(price_usd))
+                # ДОБАВЛЯЕМ КНОПКУ ПАУЗЫ ПРЯМО В СООБЩЕНИЕ
+                kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⏸ Выключить", callback_data=f"toggle_auto_{sub_id}")]])
+                try:
+                    await bot.send_message(user_id, text, reply_markup=kb, parse_mode="Markdown")
+                    await db.execute("UPDATE auto_prices SET last_sent = ? WHERE id = ?", (now.isoformat(), sub_id))
+                    await db.commit()
+                except Exception as e:
+                    logger.error(f"Auto price send error: {e}")
+
 async def process_alerts(is_premium_check: bool):
     async with aiosqlite.connect(DB_PATH) as db:
         query = "SELECT a.id, a.user_id, a.coin, a.mint, a.condition, a.alert_type, a.target_value, a.initial_price, a.currency, a.last_triggered FROM alerts a JOIN users u ON a.user_id = u.user_id WHERE u.is_premium = ?"
@@ -221,19 +260,18 @@ async def process_alerts(is_premium_check: bool):
             current_price = price_usd if currency == "USD" else price_usd * eur_rate
             symbol = "$" if currency == "USD" else "€"
             triggered = False
-            lang = "ru"
             text = ""
             if a_type == "price":
                 if condition == "above" and current_price >= target: triggered = True
                 elif condition == "below" and current_price <= target: triggered = True
                 if triggered:
-                    text = TEXTS[lang]["alert_above" if condition == "above" else "alert_below"].format(coin=coin, symbol=symbol, current_price=format_price(current_price), target=format_price(target))
+                    text = TEXTS["ru"]["alert_above" if condition == "above" else "alert_below"].format(coin=coin, symbol=symbol, current_price=format_price(current_price), target=format_price(target))
             elif a_type == "percent":
                 pct_change = ((current_price - init_price) / init_price) * 100
                 if condition == "above" and pct_change >= target: triggered = True
                 elif condition == "below" and pct_change <= -target: triggered = True
                 if triggered:
-                    text = TEXTS[lang]["alert_pct"].format(coin=coin, symbol=symbol, current_price=format_price(current_price), pct=pct_change)
+                    text = TEXTS["ru"]["alert_pct"].format(coin=coin, symbol=symbol, current_price=format_price(current_price), pct=pct_change)
             if triggered and (not last_trig or (now - datetime.fromisoformat(last_trig)) >= cooldown):
                 try:
                     await bot.send_message(user_id, text, parse_mode="Markdown")
@@ -265,11 +303,12 @@ async def get_main_kb(user_id: int, lang: str):
     buttons = [
         [InlineKeyboardButton(text=TEXTS[lang]["btn_add"], callback_data="add_alert"), InlineKeyboardButton(text=TEXTS[lang]["btn_list"], callback_data="list_alerts")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_portfolio"], callback_data="portfolio"), InlineKeyboardButton(text=TEXTS[lang]["btn_price"], callback_data="current_price")],
-        [InlineKeyboardButton(text=TEXTS[lang]["btn_top"], callback_data="top_movers"), InlineKeyboardButton(text=TEXTS[lang]["btn_ref"], callback_data="referral")],
+        [InlineKeyboardButton(text=TEXTS[lang]["btn_auto"], callback_data="auto_price_menu"), InlineKeyboardButton(text=TEXTS[lang]["btn_top"], callback_data="top_movers")],
+        [InlineKeyboardButton(text=TEXTS[lang]["btn_ref"], callback_data="referral"), InlineKeyboardButton(text=TEXTS[lang]["btn_lang"], callback_data="change_lang")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_trade"], url=AFFILIATE_LINK)],
-        [InlineKeyboardButton(text=TEXTS[lang]["btn_premium"], callback_data="buy_premium"), InlineKeyboardButton(text=TEXTS[lang]["btn_lang"], callback_data="change_lang")]
+        [InlineKeyboardButton(text=TEXTS[lang]["btn_premium"], callback_data="buy_premium")]
     ]
-    if user_id in ADMIN_IDS: buttons.insert(2, [InlineKeyboardButton(text=TEXTS[lang]["btn_stats"], callback_data="admin_stats")])
+    if user_id in ADMIN_IDS: buttons.insert(3, [InlineKeyboardButton(text=TEXTS[lang]["btn_stats"], callback_data="admin_stats")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 @dp.message(CommandStart())
@@ -291,6 +330,96 @@ async def start_cmd(message: types.Message, command: CommandObject):
                 return
     await message.answer_photo(photo=START_PHOTO, caption=TEXTS["ru"]["welcome"], reply_markup=await get_main_kb(user_id, "ru"))
 
+@dp.callback_query(F.data == "auto_price_menu")
+async def auto_price_menu(callback: CallbackQuery):
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT id, coin, is_active FROM auto_prices WHERE user_id = ?", (callback.from_user.id,)) as cur:
+            items = await cur.fetchall()
+            
+    text = TEXTS["ru"]["auto_price_list"] if items else TEXTS["ru"]["auto_price_title"]
+    kb_buttons = []
+    
+    if items:
+        for sub_id, coin, is_active in items:
+            status = TEXTS["ru"]["auto_active"] if is_active == 1 else TEXTS["ru"]["auto_paused"]
+            kb_buttons.append([
+                InlineKeyboardButton(text=f"{status} {coin}", callback_data=f"toggle_auto_{sub_id}"),
+                InlineKeyboardButton(text=f"❌ Удалить", callback_data=f"del_auto_{sub_id}")
+            ])
+            
+    kb_buttons.append([InlineKeyboardButton(text=TEXTS["ru"]["auto_add_new"], callback_data="auto_price_add")])
+    kb = InlineKeyboardMarkup(inline_keyboard=kb_buttons)
+        
+    await callback.message.answer(text, reply_markup=kb, parse_mode="Markdown")
+    await callback.answer()
+
+@dp.callback_query(F.data.startswith("toggle_auto_"))
+async def toggle_auto_price(callback: CallbackQuery):
+    sub_id = int(callback.data.split("_")[2])
+    async with aiosqlite.connect(DB_PATH) as db:
+        # Меняем статус
+        await db.execute("UPDATE auto_prices SET is_active = CASE WHEN is_active = 1 THEN 0 ELSE 1 END WHERE id = ? AND user_id = ?", (sub_id, callback.from_user.id))
+        async with db.execute("SELECT is_active, coin FROM auto_prices WHERE id = ? AND user_id = ?", (sub_id, callback.from_user.id)) as cur:
+            row = await cur.fetchone()
+        await db.commit()
+    
+    if row:
+        is_active, coin = row
+        if is_active == 0:
+            await callback.answer(TEXTS["ru"]["auto_paused_msg"].format(coin=coin), show_alert=True)
+            # Убираем кнопку из старого сообщения
+            try: await callback.message.edit_reply_markup(reply_markup=None)
+            except: pass
+        else:
+            await callback.answer(TEXTS["ru"]["auto_resumed_msg"].format(coin=coin), show_alert=True)
+    else:
+        await callback.answer("Ошибка: подписка не найдена.")
+
+@dp.callback_query(F.data == "auto_price_add")
+async def auto_price_add(callback: CallbackQuery):
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=f"{COIN_EMOJIS.get(c, '🪙')} {c}", callback_data=f"auto_pick_{c}") for c in ["SOL", "JUP", "BTC", "ETH"]],
+        [InlineKeyboardButton(text=f"{COIN_EMOJIS.get(c, '🪙')} {c}", callback_data=f"auto_pick_{c}") for c in ["TRUMP", "GRAM", "BONK", "WIF"]]
+    ])
+    await callback.message.answer("👇 Выбери монету для Авто-цены:", reply_markup=kb)
+    await callback.answer()
+
+@dp.callback_query(F.data.startswith("auto_pick_"))
+async def process_auto_coin(callback: CallbackQuery):
+    coin = callback.data.split("_")[2]
+    mint = DEFAULT_TOKENS[coin]
+    
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT 1 FROM auto_prices WHERE user_id = ? AND coin = ?", (callback.from_user.id, coin)) as cur:
+            if await cur.fetchone():
+                await callback.message.answer(TEXTS["ru"]["auto_already"].format(coin=coin))
+                await callback.answer()
+                return
+                
+        if not await is_user_premium(callback.from_user.id):
+            async with db.execute("SELECT COUNT(*) FROM auto_prices WHERE user_id = ?", (callback.from_user.id,)) as cur:
+                if (await cur.fetchone())[0] >= 1:
+                    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_premium"], callback_data="buy_premium")]])
+                    await callback.message.answer(TEXTS["ru"]["auto_price_limit"], reply_markup=kb)
+                    await callback.answer()
+                    return
+
+        await db.execute("INSERT INTO auto_prices (user_id, coin, mint) VALUES (?, ?, ?)", (callback.from_user.id, coin, mint))
+        await db.commit()
+    
+    await callback.message.answer(TEXTS["ru"]["auto_price_created"].format(coin=coin))
+    await callback.answer()
+
+@dp.callback_query(F.data.startswith("del_auto_"))
+async def delete_auto_price(callback: CallbackQuery):
+    sub_id = int(callback.data.split("_")[2])
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("DELETE FROM auto_prices WHERE id = ? AND user_id = ?", (sub_id, callback.from_user.id))
+        await db.commit()
+    await callback.message.edit_text(TEXTS["ru"]["auto_price_deleted"])
+    await callback.answer()
+
+# --- ОСТАЛЬНЫЕ ХЭНДЛЕРЫ ---
 @dp.callback_query(F.data == "referral")
 async def show_ref(callback: CallbackQuery):
     bot_info = await bot.get_me()
@@ -300,7 +429,6 @@ async def show_ref(callback: CallbackQuery):
             count = (await cur.fetchone())[0]
     await callback.message.answer(TEXTS["ru"]["ref_text"].format(link=link, count=count), parse_mode="Markdown"); await callback.answer()
 
-# --- КРАСИВЫЙ ПОРТФЕЛЬ ---
 @dp.callback_query(F.data == "portfolio")
 async def show_portfolio(callback: CallbackQuery):
     async with aiosqlite.connect(DB_PATH) as db:
@@ -314,25 +442,15 @@ async def show_portfolio(callback: CallbackQuery):
         mints = [i[2] for i in items if i[2]]
         prices_usd = await fetch_prices(mints)
         eur_rate = await get_eur_rate()
-        
         for pf_id, coin, mint, amount, buy_price, currency in items:
             price_usd = prices_usd.get(mint, 0)
-            # Если монета куплена в евро, конвертируем текущую цену из долларов в евро
             current_price = price_usd if currency == "USD" else price_usd * eur_rate
             symbol = "$" if currency == "USD" else "€"
-            
             pnl_usd = (current_price - buy_price) * amount
             pnl_pct = ((current_price - buy_price) / buy_price) * 100 if buy_price > 0 else 0
-            
-            # Форматируем красиво
-            text = TEXTS["ru"]["pf_item"].format(
-                coin=coin, amount=amount, buy_price=format_price(buy_price), 
-                current_price=format_price(current_price), 
-                pnl=f"{pnl_pct:+.2f}", pnl_usd=f"{pnl_usd:+.2f}", symbol=symbol
-            )
+            text = TEXTS["ru"]["pf_item"].format(coin=coin, amount=amount, buy_price=format_price(buy_price), current_price=format_price(current_price), pnl=f"{pnl_pct:+.2f}", pnl_usd=f"{pnl_usd:+.2f}", symbol=symbol)
             kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Удалить", callback_data=f"del_pf_{pf_id}")]])
             await callback.message.answer(text, reply_markup=kb, parse_mode="HTML")
-            
     kb_add = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["portfolio_add"], callback_data="pf_add")]])
     await callback.message.answer("Выбери действие:", reply_markup=kb_add)
     await callback.answer()
@@ -345,13 +463,9 @@ async def delete_portfolio_item(callback: CallbackQuery):
         await db.commit()
     await callback.message.edit_text(TEXTS["ru"]["pf_deleted"]); await callback.answer()
 
-# --- ДОБАВЛЕНИЕ В ПОРТФЕЛЬ (С ВЫБОРОМ ВАЛЮТЫ) ---
 @dp.callback_query(F.data == "pf_add")
 async def pf_add_start(callback: CallbackQuery, state: FSMContext):
-    kb = InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="🇺🇸 $ USD", callback_data="pf_curr_USD"),
-        InlineKeyboardButton(text="🇪🇺 € EUR", callback_data="pf_curr_EUR")
-    ]])
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🇺🇸 $ USD", callback_data="pf_curr_USD"), InlineKeyboardButton(text="🇪🇺 € EUR", callback_data="pf_curr_EUR")]])
     await callback.message.answer(TEXTS["ru"]["pf_choose_curr"], reply_markup=kb)
     await state.set_state(PortfolioState.waiting_for_currency); await callback.answer()
 
@@ -381,7 +495,6 @@ async def pf_amount(message: types.Message, state: FSMContext):
     try: amount = float(message.text.replace(",", "."))
     except: await message.answer("❌ Введи число"); return
     await state.update_data(amount=amount)
-    
     data = await state.get_data()
     symbol = "$" if data["currency"] == "USD" else "€"
     await message.answer(TEXTS["ru"]["pf_enter_price"].format(symbol=symbol))
@@ -393,12 +506,11 @@ async def pf_price(message: types.Message, state: FSMContext):
     except: await message.answer("❌ Введи число"); return
     data = await state.get_data()
     async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("INSERT INTO portfolio (user_id, coin, mint, amount, buy_price, currency) VALUES (?, ?, ?, ?, ?, ?)", 
-                         (message.from_user.id, data["coin"], data["mint"], data["amount"], price, data["currency"]))
+        await db.execute("INSERT INTO portfolio (user_id, coin, mint, amount, buy_price, currency) VALUES (?, ?, ?, ?, ?, ?)", (message.from_user.id, data["coin"], data["mint"], data["amount"], price, data["currency"]))
         await db.commit()
     await message.answer(TEXTS["ru"]["pf_added"]); await state.clear()
 
-# --- АЛЕРТЫ ---
+# АЛЕРТЫ
 @dp.callback_query(F.data == "add_alert")
 async def add_alert_start(callback: CallbackQuery, state: FSMContext):
     limit = await get_max_alerts(callback.from_user.id)
@@ -587,11 +699,12 @@ async def change_lang(callback: CallbackQuery):
     await callback.message.answer(TEXTS["ru"]["choose_lang"], reply_markup=kb); await callback.answer()
 
 async def main():
-    logger.info("Бот запускается (Версия 30: Красивый Портфель)...")
+    logger.info("Бот запускается (Версия 33: Кнопка паузы в Авто-цене)...")
     await init_db()
     scheduler.add_job(check_slow, "interval", seconds=60)
     scheduler.add_job(check_fast, "interval", seconds=10)
     scheduler.add_job(check_whales, "interval", minutes=15)
+    scheduler.add_job(check_auto_prices, "interval", seconds=60) 
     scheduler.start()
     await dp.start_polling(bot)
 
