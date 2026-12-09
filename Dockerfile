@@ -1,4 +1,4 @@
-# Force rebuild v35
+# Force rebuild v36
 FROM python:3.11-slim
 WORKDIR /app
 COPY requirements.txt .
