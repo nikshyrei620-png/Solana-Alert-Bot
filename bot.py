@@ -1,4 +1,4 @@
-# Version 34 (Back Button, No DB Wipe, Premium Fix)
+# Version 35 (Fixed Photo Editing Errors)
 import asyncio
 import os
 import aiohttp
@@ -87,7 +87,7 @@ async def send_coin_instruction(message: types.Message):
         "🔍 **Как найти адрес любой монеты:**\n\n"
         "1. Нажми кнопку ниже, чтобы открыть **DexScreener**.\n"
         "2. Найди там нужную монету.\n"
-        "3. Скопируй её длинный адрес (он начинается с букв и цифр).\n"
+        "3. Скопируй её длинный адрес.\n"
         "4. Отправь этот адрес мне в чат!\n\n"
         "👇 Вот пример адреса:\n"
         "`DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263`"
@@ -165,7 +165,6 @@ TEXTS = {
 
 async def init_db():
     async with aiosqlite.connect(DB_PATH) as db:
-        # ИСПРАВЛЕНИЕ: Используем CREATE TABLE IF NOT EXISTS, чтобы НЕ УДАЛЯТЬ данные
         await db.execute("""CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, lang TEXT DEFAULT 'ru', is_premium INTEGER DEFAULT 0, referred_by INTEGER, ref_count INTEGER DEFAULT 0)""")
         await db.execute("""CREATE TABLE IF NOT EXISTS alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, coin TEXT, mint TEXT, condition TEXT, alert_type TEXT, target_value REAL, initial_price REAL, currency TEXT, last_triggered TEXT)""")
         await db.execute("""CREATE TABLE IF NOT EXISTS portfolio (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, coin TEXT, mint TEXT, amount REAL, buy_price REAL, currency TEXT)""")
@@ -297,7 +296,6 @@ async def get_main_kb(user_id: int, lang: str):
     if user_id in ADMIN_IDS: buttons.insert(3, [InlineKeyboardButton(text=TEXTS[lang]["btn_stats"], callback_data="admin_stats")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
-# Команда /start
 @dp.message(CommandStart())
 async def start_cmd(message: types.Message, command: CommandObject):
     user_id = message.from_user.id
@@ -317,7 +315,6 @@ async def start_cmd(message: types.Message, command: CommandObject):
                 return
     await message.answer_photo(photo=START_PHOTO, caption=TEXTS["ru"]["welcome"], reply_markup=await get_main_kb(user_id, "ru"))
 
-# Секретная команда для выдачи премиума (только для тебя)
 @dp.message(Command("give_premium"))
 async def give_premium(message: types.Message):
     if message.from_user.id not in ADMIN_IDS:
@@ -331,10 +328,10 @@ async def give_premium(message: types.Message):
     except:
         await message.answer("❌ Ошибка. Используй: /give_premium 123456789")
 
-# Кнопка Назад в главное меню
 @dp.callback_query(F.data == "main_menu")
 async def back_to_main(callback: CallbackQuery):
-    await callback.message.delete()
+    try: await callback.message.delete()
+    except: pass
     await callback.message.answer_photo(photo=START_PHOTO, caption=TEXTS["ru"]["welcome"], reply_markup=await get_main_kb(callback.from_user.id, "ru"))
     await callback.answer()
 
@@ -356,10 +353,12 @@ async def auto_price_menu(callback: CallbackQuery):
             ])
             
     kb_buttons.append([InlineKeyboardButton(text=TEXTS["ru"]["auto_add_new"], callback_data="auto_price_add")])
-    kb_buttons.append([InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]) # Назад
+    kb_buttons.append([InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]) 
     kb = InlineKeyboardMarkup(inline_keyboard=kb_buttons)
         
-    await callback.message.edit_text(text, reply_markup=kb, parse_mode="Markdown")
+    try: await callback.message.delete()
+    except: pass
+    await callback.message.answer(text, reply_markup=kb, parse_mode="Markdown")
     await callback.answer()
 
 @dp.callback_query(F.data.startswith("toggle_auto_"))
@@ -387,9 +386,11 @@ async def auto_price_add(callback: CallbackQuery):
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=f"{COIN_EMOJIS.get(c, '🪙')} {c}", callback_data=f"auto_pick_{c}") for c in ["SOL", "JUP", "BTC", "ETH"]],
         [InlineKeyboardButton(text=f"{COIN_EMOJIS.get(c, '🪙')} {c}", callback_data=f"auto_pick_{c}") for c in ["TRUMP", "GRAM", "BONK", "WIF"]],
-        [InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")] # Назад
+        [InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")] 
     ])
-    await callback.message.edit_text("👇 Выбери монету для Авто-цены:", reply_markup=kb)
+    try: await callback.message.delete()
+    except: pass
+    await callback.message.answer("👇 Выбери монету для Авто-цены:", reply_markup=kb)
     await callback.answer()
 
 @dp.callback_query(F.data.startswith("auto_pick_"))
@@ -424,7 +425,9 @@ async def delete_auto_price(callback: CallbackQuery):
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("DELETE FROM auto_prices WHERE id = ? AND user_id = ?", (sub_id, callback.from_user.id))
         await db.commit()
-    await callback.message.edit_text(TEXTS["ru"]["auto_price_deleted"])
+    try: await callback.message.delete()
+    except: pass
+    await callback.message.answer(TEXTS["ru"]["auto_price_deleted"])
     await callback.answer()
 
 @dp.callback_query(F.data == "portfolio")
@@ -434,9 +437,13 @@ async def show_portfolio(callback: CallbackQuery):
             items = await cur.fetchall()
     if not items:
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["portfolio_add"], callback_data="pf_add")], [InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-        await callback.message.edit_text(TEXTS["ru"]["portfolio_empty"], reply_markup=kb)
+        try: await callback.message.delete()
+        except: pass
+        await callback.message.answer(TEXTS["ru"]["portfolio_empty"], reply_markup=kb)
     else:
-        await callback.message.edit_text(TEXTS["ru"]["portfolio_title"], parse_mode="Markdown")
+        try: await callback.message.delete()
+        except: pass
+        await callback.message.answer(TEXTS["ru"]["portfolio_title"], parse_mode="Markdown")
         mints = [i[2] for i in items if i[2]]
         prices_usd = await fetch_prices(mints)
         eur_rate = await get_eur_rate()
@@ -449,8 +456,8 @@ async def show_portfolio(callback: CallbackQuery):
             text = TEXTS["ru"]["pf_item"].format(coin=coin, amount=amount, buy_price=format_price(buy_price), current_price=format_price(current_price), pnl=f"{pnl_pct:+.2f}", pnl_usd=f"{pnl_usd:+.2f}", symbol=symbol)
             kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Удалить", callback_data=f"del_pf_{pf_id}")]])
             await callback.message.answer(text, reply_markup=kb, parse_mode="HTML")
-    kb_add = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["portfolio_add"], callback_data="pf_add")], [InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-    await callback.message.answer("Выбери действие:", reply_markup=kb_add)
+        kb_add = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["portfolio_add"], callback_data="pf_add")], [InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
+        await callback.message.answer("Выбери действие:", reply_markup=kb_add)
     await callback.answer()
 
 @dp.callback_query(F.data.startswith("del_pf_"))
@@ -459,12 +466,16 @@ async def delete_portfolio_item(callback: CallbackQuery):
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("DELETE FROM portfolio WHERE id = ? AND user_id = ?", (pf_id, callback.from_user.id))
         await db.commit()
-    await callback.message.edit_text(TEXTS["ru"]["pf_deleted"]); await callback.answer()
+    try: await callback.message.delete()
+    except: pass
+    await callback.message.answer(TEXTS["ru"]["pf_deleted"]); await callback.answer()
 
 @dp.callback_query(F.data == "pf_add")
 async def pf_add_start(callback: CallbackQuery, state: FSMContext):
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🇺🇸 $ USD", callback_data="pf_curr_USD"), InlineKeyboardButton(text="🇪🇺 € EUR", callback_data="pf_curr_EUR")], [InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-    await callback.message.edit_text(TEXTS["ru"]["pf_choose_curr"], reply_markup=kb)
+    try: await callback.message.delete()
+    except: pass
+    await callback.message.answer(TEXTS["ru"]["pf_choose_curr"], reply_markup=kb)
     await state.set_state(PortfolioState.waiting_for_currency); await callback.answer()
 
 @dp.callback_query(PortfolioState.waiting_for_currency, F.data.startswith("pf_curr_"))
@@ -515,29 +526,41 @@ async def add_alert_start(callback: CallbackQuery, state: FSMContext):
         async with db.execute("SELECT COUNT(*) FROM alerts WHERE user_id = ?", (callback.from_user.id,)) as cur:
             if (await cur.fetchone())[0] >= limit:
                 kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_premium"], callback_data="buy_premium")], [InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-                await callback.message.edit_text(TEXTS["ru"]["limit_reached"].format(limit=limit), reply_markup=kb); await callback.answer(); return
+                try: await callback.message.delete()
+                except: pass
+                await callback.message.answer(TEXTS["ru"]["limit_reached"].format(limit=limit), reply_markup=kb); await callback.answer(); return
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["curr_usd"], callback_data="curr_USD")], [InlineKeyboardButton(text=TEXTS["ru"]["curr_eur"], callback_data="curr_EUR")], [InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-    await callback.message.edit_text(TEXTS["ru"]["choose_curr"], reply_markup=kb); await state.set_state(AlertState.waiting_for_currency); await callback.answer()
+    try: await callback.message.delete()
+    except: pass
+    await callback.message.answer(TEXTS["ru"]["choose_curr"], reply_markup=kb); await state.set_state(AlertState.waiting_for_currency); await callback.answer()
 
 @dp.callback_query(AlertState.waiting_for_currency, F.data.startswith("curr_"))
 async def process_currency(callback: CallbackQuery, state: FSMContext):
     await state.update_data(currency=callback.data.split("_")[1])
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["cond_above"], callback_data="cond_above")], [InlineKeyboardButton(text=TEXTS["ru"]["cond_below"], callback_data="cond_below")], [InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-    await callback.message.edit_text(TEXTS["ru"]["choose_cond"], reply_markup=kb); await state.set_state(AlertState.waiting_for_condition); await callback.answer()
+    try: await callback.message.delete()
+    except: pass
+    await callback.message.answer(TEXTS["ru"]["choose_cond"], reply_markup=kb); await state.set_state(AlertState.waiting_for_condition); await callback.answer()
 
 @dp.callback_query(AlertState.waiting_for_condition, F.data.startswith("cond_"))
 async def process_condition(callback: CallbackQuery, state: FSMContext):
     cond = callback.data.split("_")[1]
     if cond == "below" and not await is_user_premium(callback.from_user.id):
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_premium"], callback_data="buy_premium")], [InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-        await callback.message.edit_text(TEXTS["ru"]["cond_below_locked"], reply_markup=kb); await callback.answer(); return
+        try: await callback.message.delete()
+        except: pass
+        await callback.message.answer(TEXTS["ru"]["cond_below_locked"], reply_markup=kb); await callback.answer(); return
     await state.update_data(condition=cond)
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["type_price"], callback_data="type_price")], [InlineKeyboardButton(text=TEXTS["ru"]["type_pct"], callback_data="type_percent")], [InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-    await callback.message.edit_text(TEXTS["ru"]["choose_type"], reply_markup=kb); await state.set_state(AlertState.waiting_for_type); await callback.answer()
+    try: await callback.message.delete()
+    except: pass
+    await callback.message.answer(TEXTS["ru"]["choose_type"], reply_markup=kb); await state.set_state(AlertState.waiting_for_type); await callback.answer()
 
 @dp.callback_query(AlertState.waiting_for_type, F.data.startswith("type_"))
 async def process_type(callback: CallbackQuery, state: FSMContext):
     await state.update_data(alert_type=callback.data.split("_")[1])
+    try: await callback.message.delete()
+    except: pass
     await callback.message.answer(TEXTS["ru"]["enter_coin"])
     await send_coin_instruction(callback.message)
     await state.set_state(AlertState.waiting_for_coin); await callback.answer()
@@ -584,8 +607,12 @@ async def list_alerts(callback: CallbackQuery):
             alerts = await cursor.fetchall()
     if not alerts: 
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-        await callback.message.edit_text(TEXTS["ru"]["my_alerts_empty"], reply_markup=kb)
+        try: await callback.message.delete()
+        except: pass
+        await callback.message.answer(TEXTS["ru"]["my_alerts_empty"], reply_markup=kb)
     else:
+        try: await callback.message.delete()
+        except: pass
         for a_id, coin, cond, a_type, val, curr in alerts:
             icon = "📈" if cond == "above" else "📉"
             unit = "%" if a_type == "percent" else ("$" if curr == "USD" else "€")
@@ -599,14 +626,18 @@ async def list_alerts(callback: CallbackQuery):
 async def delete_alert(callback: CallbackQuery):
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("DELETE FROM alerts WHERE id = ? AND user_id = ?", (int(callback.data.split("_")[1]), callback.from_user.id)); await db.commit()
-    await callback.message.edit_text(TEXTS["ru"]["alert_deleted"]); await callback.answer()
+    try: await callback.message.delete()
+    except: pass
+    await callback.message.answer(TEXTS["ru"]["alert_deleted"]); await callback.answer()
 
 @dp.callback_query(F.data == "buy_premium")
 async def buy_premium(callback: CallbackQuery):
     if await is_user_premium(callback.from_user.id): 
         await callback.message.answer(TEXTS["ru"]["premium_already"]); await callback.answer(); return
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_pay_now"], callback_data="pay_premium")], [InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-    await callback.message.edit_text(TEXTS["ru"]["premium_sales_page"], reply_markup=kb, parse_mode="Markdown"); await callback.answer()
+    try: await callback.message.delete()
+    except: pass
+    await callback.message.answer(TEXTS["ru"]["premium_sales_page"], reply_markup=kb, parse_mode="Markdown"); await callback.answer()
 
 @dp.callback_query(F.data == "pay_premium")
 async def pay_premium(callback: CallbackQuery):
@@ -629,7 +660,9 @@ async def show_stats(callback: CallbackQuery):
         async with db.execute("SELECT COUNT(*) FROM users WHERE is_premium = 1") as c2: p = (await c2.fetchone())[0]
         async with db.execute("SELECT COUNT(*) FROM alerts") as c3: a = (await c3.fetchone())[0]
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-    await callback.message.edit_text(TEXTS["ru"]["stats_text"].format(users=u, premium=p, alerts=a), reply_markup=kb, parse_mode="Markdown"); await callback.answer()
+    try: await callback.message.delete()
+    except: pass
+    await callback.message.answer(TEXTS["ru"]["stats_text"].format(users=u, premium=p, alerts=a), reply_markup=kb, parse_mode="Markdown"); await callback.answer()
 
 @dp.callback_query(F.data == "top_movers")
 async def top_movers(callback: CallbackQuery):
@@ -639,10 +672,14 @@ async def top_movers(callback: CallbackQuery):
         text = TEXTS["ru"]["top_title"] + "\n\n"
         for c in data: text += f"{'🟢' if c['price_change_percentage_24h']>0 else '🔴'} **{c['symbol'].upper()}**: {c['price_change_percentage_24h']:.2f}%\n"
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-        await callback.message.edit_text(text, reply_markup=kb, parse_mode="Markdown")
+        try: await callback.message.delete()
+        except: pass
+        await callback.message.answer(text, reply_markup=kb, parse_mode="Markdown")
     except: 
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-        await callback.message.edit_text(TEXTS["ru"]["top_error"], reply_markup=kb)
+        try: await callback.message.delete()
+        except: pass
+        await callback.message.answer(TEXTS["ru"]["top_error"], reply_markup=kb)
     await callback.answer()
 
 @dp.callback_query(F.data == "current_price")
@@ -651,7 +688,9 @@ async def current_price_menu(callback: CallbackQuery):
     if await is_user_premium(callback.from_user.id):
         buttons.append([InlineKeyboardButton(text=TEXTS["ru"]["btn_price_custom"], callback_data="price_custom")])
     buttons.append([InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")])
-    await callback.message.edit_text(TEXTS["ru"]["choose_price_curr"], reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons)); await callback.answer()
+    try: await callback.message.delete()
+    except: pass
+    await callback.message.answer(TEXTS["ru"]["choose_price_curr"], reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons)); await callback.answer()
 
 @dp.callback_query(F.data.startswith("price_curr_"))
 async def show_current_prices(callback: CallbackQuery):
@@ -668,13 +707,19 @@ async def show_current_prices(callback: CallbackQuery):
             text += f"{COIN_EMOJIS.get(ticker, '🪙')} {ticker.ljust(6)} | {symbol}{format_price(final_price)}\n"
     text += "</code>"
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-    await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML"); await callback.answer()
+    try: await callback.message.delete()
+    except: pass
+    await callback.message.answer(text, reply_markup=kb, parse_mode="HTML"); await callback.answer()
 
 @dp.callback_query(F.data == "price_custom")
 async def ask_custom_price(callback: CallbackQuery, state: FSMContext):
     if not await is_user_premium(callback.from_user.id):
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_premium"], callback_data="buy_premium")], [InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-        await callback.message.edit_text(TEXTS["ru"]["cond_below_locked"], reply_markup=kb); await callback.answer(); return
+        try: await callback.message.delete()
+        except: pass
+        await callback.message.answer(TEXTS["ru"]["cond_below_locked"], reply_markup=kb); await callback.answer(); return
+    try: await callback.message.delete()
+    except: pass
     await send_coin_instruction(callback.message)
     await state.set_state(PriceCheckState.waiting_for_mint); await callback.answer()
 
@@ -699,12 +744,16 @@ async def process_setlang(callback: CallbackQuery):
     lang = callback.data.split("_")[1]
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("UPDATE users SET lang = ? WHERE user_id = ?", (lang, callback.from_user.id)); await db.commit()
+    try: await callback.message.delete()
+    except: pass
     await callback.message.answer(TEXTS[lang]["lang_set"], reply_markup=await get_main_kb(callback.from_user.id, lang)); await callback.answer()
 
 @dp.callback_query(F.data == "change_lang")
 async def change_lang(callback: CallbackQuery):
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🇷🇺 Русский", callback_data="setlang_ru"), InlineKeyboardButton(text="🇬🇧 English", callback_data="setlang_en")], [InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-    await callback.message.edit_text(TEXTS["ru"]["choose_lang"], reply_markup=kb); await callback.answer()
+    try: await callback.message.delete()
+    except: pass
+    await callback.message.answer(TEXTS["ru"]["choose_lang"], reply_markup=kb); await callback.answer()
 
 @dp.callback_query(F.data == "referral")
 async def show_ref(callback: CallbackQuery):
@@ -714,10 +763,12 @@ async def show_ref(callback: CallbackQuery):
         async with db.execute("SELECT ref_count FROM users WHERE user_id = ?", (callback.from_user.id,)) as cur:
             count = (await cur.fetchone())[0]
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS["ru"]["btn_back"], callback_data="main_menu")]])
-    await callback.message.edit_text(TEXTS["ru"]["ref_text"].format(link=link, count=count), reply_markup=kb, parse_mode="Markdown"); await callback.answer()
+    try: await callback.message.delete()
+    except: pass
+    await callback.message.answer(TEXTS["ru"]["ref_text"].format(link=link, count=count), reply_markup=kb, parse_mode="Markdown"); await callback.answer()
 
 async def main():
-    logger.info("Бот запускается (Версия 34: Фикс БД и Кнопка Назад)...")
+    logger.info("Бот запускается (Версия 35: Исправление ошибок кнопок)...")
     await init_db()
     scheduler.add_job(check_slow, "interval", seconds=60)
     scheduler.add_job(check_fast, "interval", seconds=10)
