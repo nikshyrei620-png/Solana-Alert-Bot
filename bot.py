@@ -1,4 +1,4 @@
-# Version 43 (Beautiful Top 24h with Visual Bars)
+# Version 44 (Clean Chat, NFT Images, Clean Top 24h)
 import asyncio
 import os
 import json
@@ -160,7 +160,7 @@ TEXTS = {
         "btn_price_custom": "🔍 Цена по адресу (Premium)",
         "price_not_found": "❌ Цена не найдена.",
         
-        "top_title": "<blockquote>🏆 <b>Топ 24 часа</b></blockquote>", 
+        "top_title": "<blockquote>🏆 <b>Топ 24 часа</b></blockquote>\n<i>Самые активные монеты (без стейблов)</i>:", 
         "top_error": "❌ Ошибка данных.",
         "nft_title": "<blockquote>🖼 <b>Топ NFT (Floor Price)</b></blockquote>\nЦены в SOL:",
         
@@ -235,7 +235,7 @@ TEXTS = {
         "btn_price_custom": "🔍 Precio por dirección (Premium)",
         "price_not_found": "❌ Precio no encontrado.",
         
-        "top_title": "<blockquote>🏆 <b>Top 24h</b></blockquote>", 
+        "top_title": "<blockquote>🏆 <b>Top 24h</b></blockquote>\n<i>Monedas más activas (sin stables)</i>:", 
         "top_error": "❌ Error datos.",
         "nft_title": "<blockquote>🖼 <b>Top NFT (Floor)</b></blockquote>\nPrecios en SOL:",
         
@@ -271,7 +271,7 @@ TEXTS = {
         "auto_resumed_msg": "▶️ Reanudado."
     }
 }
-TEXTS["en"] = TEXTS["ru"] # Fallback for now
+TEXTS["en"] = TEXTS["ru"]
 
 async def init_db():
     async with aiosqlite.connect(DB_PATH) as db:
@@ -539,7 +539,8 @@ async def alert_pick_coin(callback: CallbackQuery, state: FSMContext):
             await callback.answer(); return
         try: await callback.message.delete()
         except: pass
-        await callback.message.answer(TEXTS[lang]["enter_custom_mint"], parse_mode="HTML")
+        msg = await callback.message.answer(TEXTS[lang]["enter_custom_mint"], parse_mode="HTML")
+        await state.update_data(prompt_msg_id=msg.message_id)
         await state.set_state(AlertState.waiting_for_custom_mint)
     else:
         await state.update_data(coin=choice, mint=DEFAULT_TOKENS[choice])
@@ -570,7 +571,8 @@ async def alert_pick_coin(callback: CallbackQuery, state: FSMContext):
         else:
             try: await callback.message.delete()
             except: pass
-            await callback.message.answer(TEXTS[lang]["enter_pct"].format(coin=choice), parse_mode="HTML")
+            msg = await callback.message.answer(TEXTS[lang]["enter_pct"].format(coin=choice), parse_mode="HTML")
+            await state.update_data(prompt_msg_id=msg.message_id)
             await state.set_state(AlertState.waiting_for_manual_price)
     await callback.answer()
 
@@ -612,7 +614,8 @@ async def ask_manual_price(callback: CallbackQuery, state: FSMContext):
     symbol = "$" if data["currency"] == "USD" else "€"
     try: await callback.message.delete()
     except: pass
-    await callback.message.answer(TEXTS[lang]["enter_manual_price"].format(coin=data["coin"], symbol=symbol), parse_mode="HTML")
+    msg = await callback.message.answer(TEXTS[lang]["enter_manual_price"].format(coin=data["coin"], symbol=symbol), parse_mode="HTML")
+    await state.update_data(prompt_msg_id=msg.message_id)
     await callback.answer()
 
 @dp.message(AlertState.waiting_for_manual_price)
@@ -622,14 +625,20 @@ async def process_manual_price(message: types.Message, state: FSMContext):
     except: await message.answer(TEXTS[lang]["invalid_num"]); return
     
     data = await state.get_data()
+    prompt_msg_id = data.get("prompt_msg_id")
+    
+    # Удаляем сообщение-вопрос и ответ пользователя
+    if prompt_msg_id:
+        try: await bot.delete_message(message.chat.id, prompt_msg_id)
+        except: pass
+    try: await message.delete()
+    except: pass
+
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("INSERT INTO alerts (user_id, coin, mint, condition, alert_type, target_value, initial_price, currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", 
                          (message.from_user.id, data["coin"], data["mint"], data["condition"], data["alert_type"], val, 0, data["currency"]))
         await db.commit()
         
-    try: await message.delete()
-    except: pass
-    
     success_text = TEXTS[lang]["alert_created"] + "\n\n" + TEXTS[lang]["welcome"]
     await message.answer_photo(photo=START_PHOTO, caption=success_text, reply_markup=await get_main_kb(message.from_user.id, lang), parse_mode="HTML")
     await state.clear()
@@ -640,14 +649,25 @@ async def process_custom_mint_alert(message: types.Message, state: FSMContext):
     mint = message.text.strip()
     if len(mint) < 32 or len(mint) > 50:
         await message.answer(TEXTS[lang]["invalid_mint"]); return
+        
+    data = await state.get_data()
+    prompt_msg_id = data.get("prompt_msg_id")
+    
+    if prompt_msg_id:
+        try: await bot.delete_message(message.chat.id, prompt_msg_id)
+        except: pass
+    try: await message.delete()
+    except: pass
+
     coin = mint[:6] + "..."
     await state.update_data(coin=coin, mint=mint)
-    data = await state.get_data()
     symbol = "$" if data["currency"] == "USD" else "€"
+    
     if data["alert_type"] == "price":
-        await message.answer(TEXTS[lang]["enter_manual_price"].format(coin=coin, symbol=symbol), parse_mode="HTML")
+        msg = await message.answer(TEXTS[lang]["enter_manual_price"].format(coin=coin, symbol=symbol), parse_mode="HTML")
     else:
-        await message.answer(TEXTS[lang]["enter_pct"].format(coin=coin), parse_mode="HTML")
+        msg = await message.answer(TEXTS[lang]["enter_pct"].format(coin=coin), parse_mode="HTML")
+    await state.update_data(prompt_msg_id=msg.message_id)
     await state.set_state(AlertState.waiting_for_manual_price)
 
 @dp.callback_query(F.data == "list_alerts")
@@ -770,13 +790,15 @@ async def pf_pick_coin(callback: CallbackQuery, state: FSMContext):
             await callback.answer(); return
         try: await callback.message.delete()
         except: pass
-        await callback.message.answer(TEXTS[lang]["enter_custom_mint"], parse_mode="HTML")
+        msg = await callback.message.answer(TEXTS[lang]["enter_custom_mint"], parse_mode="HTML")
+        await state.update_data(prompt_msg_id=msg.message_id)
         await state.set_state(PortfolioState.waiting_for_custom_mint)
     else:
         await state.update_data(coin=choice, mint=DEFAULT_TOKENS[choice])
         try: await callback.message.delete()
         except: pass
-        await callback.message.answer(TEXTS[lang]["pf_enter_amount"], parse_mode="HTML")
+        msg = await callback.message.answer(TEXTS[lang]["pf_enter_amount"], parse_mode="HTML")
+        await state.update_data(prompt_msg_id=msg.message_id)
         await state.set_state(PortfolioState.waiting_for_amount)
     await callback.answer()
 
@@ -786,9 +808,19 @@ async def process_custom_mint_pf(message: types.Message, state: FSMContext):
     mint = message.text.strip()
     if len(mint) < 32 or len(mint) > 50:
         await message.answer(TEXTS[lang]["invalid_mint"]); return
+        
+    data = await state.get_data()
+    prompt_msg_id = data.get("prompt_msg_id")
+    if prompt_msg_id:
+        try: await bot.delete_message(message.chat.id, prompt_msg_id)
+        except: pass
+    try: await message.delete()
+    except: pass
+
     coin = mint[:6] + "..."
     await state.update_data(coin=coin, mint=mint)
-    await message.answer(TEXTS[lang]["pf_enter_amount"], parse_mode="HTML")
+    msg = await message.answer(TEXTS[lang]["pf_enter_amount"], parse_mode="HTML")
+    await state.update_data(prompt_msg_id=msg.message_id)
     await state.set_state(PortfolioState.waiting_for_amount)
 
 @dp.message(PortfolioState.waiting_for_amount)
@@ -796,10 +828,19 @@ async def pf_amount(message: types.Message, state: FSMContext):
     lang = await get_user_lang(message.from_user.id)
     try: amount = float(message.text.replace(",", "."))
     except: await message.answer(TEXTS[lang]["invalid_num"]); return
-    await state.update_data(amount=amount)
+    
     data = await state.get_data()
+    prompt_msg_id = data.get("prompt_msg_id")
+    if prompt_msg_id:
+        try: await bot.delete_message(message.chat.id, prompt_msg_id)
+        except: pass
+    try: await message.delete()
+    except: pass
+
+    await state.update_data(amount=amount)
     symbol = "$" if data["currency"] == "USD" else "€"
-    await message.answer(TEXTS[lang]["pf_enter_price"].format(symbol=symbol), parse_mode="HTML")
+    msg = await message.answer(TEXTS[lang]["pf_enter_price"].format(symbol=symbol), parse_mode="HTML")
+    await state.update_data(prompt_msg_id=msg.message_id)
     await state.set_state(PortfolioState.waiting_for_price)
 
 @dp.message(PortfolioState.waiting_for_price)
@@ -807,7 +848,15 @@ async def pf_price(message: types.Message, state: FSMContext):
     lang = await get_user_lang(message.from_user.id)
     try: price = float(message.text.replace(",", "."))
     except: await message.answer(TEXTS[lang]["invalid_num"]); return
+    
     data = await state.get_data()
+    prompt_msg_id = data.get("prompt_msg_id")
+    if prompt_msg_id:
+        try: await bot.delete_message(message.chat.id, prompt_msg_id)
+        except: pass
+    try: await message.delete()
+    except: pass
+
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("INSERT INTO portfolio (user_id, coin, mint, amount, buy_price, currency) VALUES (?, ?, ?, ?, ?, ?)", (message.from_user.id, data["coin"], data["mint"], data["amount"], price, data["currency"]))
         await db.commit()
@@ -997,10 +1046,12 @@ async def nft_tracker(callback: CallbackQuery, state: FSMContext):
     lang = await get_user_lang(callback.from_user.id)
     
     text = TEXTS[lang]["nft_title"] + "\n\n"
+    image_url = None
     
     async with aiohttp.ClientSession() as session:
         for name, symbol in NFT_COLLECTIONS.items():
             try:
+                # Получаем статы и картинку
                 url = f"https://api-mainnet.magiceden.dev/v2/collections/{symbol}/stats"
                 async with session.get(url) as r:
                     if r.status == 200:
@@ -1008,7 +1059,15 @@ async def nft_tracker(callback: CallbackQuery, state: FSMContext):
                         floor = data.get("floorPrice", 0) / 1_000_000_000
                         text += f"🖼 <b>{name}</b>\n┗ Цена: <code>{floor:.2f} SOL</code>\n\n"
                     else:
-                        text += f"🖼 <b>{name}</b>\n┗ Цена: <i>Недоступна</code>\n\n"
+                        text += f"🖼 <b>{name}</b>\n┗ Цена: <i>Недоступна</i>\n\n"
+                
+                # Берем картинку только для первой (Mad Lads), чтобы не спамить
+                if symbol == "mad_lads":
+                    img_url = f"https://api-mainnet.magiceden.dev/v2/collections/{symbol}"
+                    async with session.get(img_url) as r_img:
+                        if r_img.status == 200:
+                            img_data = await r_img.json()
+                            image_url = img_data.get("image")
             except:
                 text += f"🖼 <b>{name}</b>\n┗ Цена: <i>Ошибка</i>\n\n"
                 
@@ -1016,26 +1075,35 @@ async def nft_tracker(callback: CallbackQuery, state: FSMContext):
         [InlineKeyboardButton(text=TEXTS[lang]["btn_refresh"], callback_data="nft_tracker")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]
     ])
-    await send_styled_menu(callback, text, kb)
+    
+    try: await callback.message.delete()
+    except: pass
+    
+    if image_url:
+        await bot.send_photo(callback.from_user.id, photo=image_url, caption=text, reply_markup=kb, parse_mode="HTML")
+    else:
+        await bot.send_photo(callback.from_user.id, photo=START_PHOTO, caption=text, reply_markup=kb, parse_mode="HTML")
+        
     await callback.answer()
 
-# --- КРАСИВЫЙ ТОП 24 ЧАСА С ГРАФИКОМ ---
+# --- КРАСИВЫЙ ТОП 24 ЧАСА (БЕЗ КВАДРАТОВ И СТЕЙБЛОВ) ---
 @dp.callback_query(F.data == "top_movers")
 async def top_movers(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     lang = await get_user_lang(callback.from_user.id)
     try:
         async with aiohttp.ClientSession() as session:
-            async with session.get("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&category=solana-ecosystem&order=price_change_percentage_24h_desc&per_page=5") as r: 
+            async with session.get("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&category=solana-ecosystem&order=price_change_percentage_24h_desc&per_page=15") as r: 
                 data = await r.json()
         
-        medals = ["🥇", "🥈", "🥉", "🏅", "🏅"]
-        text = TEXTS[lang]["top_title"] + "\n"
+        # Убираем стейблкоины
+        stables = ['USDT', 'USDC', 'USDS', 'DAI', 'FDUSD']
+        filtered_data = [c for c in data if c['symbol'].upper() not in stables][:5]
         
-        max_change = max([abs(c['price_change_percentage_24h']) for c in data]) if data else 1
-        if max_change == 0: max_change = 1
-
-        for i, c in enumerate(data):
+        medals = ["🥇", "🥈", "🥉", "🏅", "🏅"]
+        text = TEXTS[lang]["top_title"] + "\n\n"
+        
+        for i, c in enumerate(filtered_data):
             medal = medals[i] if i < len(medals) else "▫️"
             change = c['price_change_percentage_24h']
             price = c['current_price']
@@ -1044,16 +1112,17 @@ async def top_movers(callback: CallbackQuery, state: FSMContext):
             elif price >= 0.01: price_str = f"${price:.4f}"
             else: price_str = f"${price:.6f}"
             
-            icon = "🟢" if change > 0 else "🔴"
-            
-            bar_length = int((abs(change) / max_change) * 10)
-            bar_length = max(1, min(10, bar_length))
-            bar = "🟩" * bar_length + "⬜️" * (10 - bar_length)
+            # Красивые стрелочки и огоньки вместо квадратов
+            if change >= 10: icon = "🔥"
+            elif change >= 3: icon = "🚀"
+            elif change > 0: icon = "🟢"
+            elif change <= -10: icon = "🩸"
+            elif change <= -3: icon = "📉"
+            else: icon = "🔴"
             
             text += f"{medal} <b>{c['symbol'].upper()}</b>\n"
             text += f"┣ 💵 Цена: <code>{price_str}</code>\n"
-            text += f"┣ 📊 Изм: {icon} <b>{change:+.2f}%</b>\n"
-            text += f"┗ {bar}\n\n"
+            text += f"┗ 📊 Изм: {icon} <b>{change:+.2f}%</b>\n\n"
         
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text=TEXTS[lang]["btn_refresh"], callback_data="top_movers")],
@@ -1143,7 +1212,7 @@ async def change_lang(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
 
 async def main():
-    logger.info("Бот запускается (Версия 43: Красивый Топ)...")
+    logger.info("Бот запускается (Версия 44: Clean Chat & Images)...")
     await init_db()
     scheduler.add_job(check_slow, "interval", seconds=60)
     scheduler.add_job(check_fast, "interval", seconds=10)
