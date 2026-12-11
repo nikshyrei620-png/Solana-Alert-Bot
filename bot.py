@@ -1,4 +1,4 @@
-# Version 44 (Clean Chat, NFT Images, Clean Top 24h)
+# Version 45 (Fixed Delete, NFT Emojis, Clean Top)
 import asyncio
 import os
 import json
@@ -48,10 +48,11 @@ COINGECKO_IDS = {
     "BONK": "bonk", "WIF": "dogwifcoin"
 }
 
+# Красивые эмодзи для NFT (вместо картинок)
 NFT_COLLECTIONS = {
-    "MAD LADS": "mad_lads",
-    "CLAYNOSAURZ": "claynosaurz",
-    "SMB": "solana_monkey_business"
+    "MAD LADS": ("mad_lads", "🦍"),
+    "CLAYNOSAURZ": ("claynosaurz", "🦖"),
+    "SMB": ("solana_monkey_business", "🐒")
 }
 
 bot = Bot(token=BOT_TOKEN)
@@ -627,7 +628,6 @@ async def process_manual_price(message: types.Message, state: FSMContext):
     data = await state.get_data()
     prompt_msg_id = data.get("prompt_msg_id")
     
-    # Удаляем сообщение-вопрос и ответ пользователя
     if prompt_msg_id:
         try: await bot.delete_message(message.chat.id, prompt_msg_id)
         except: pass
@@ -1039,51 +1039,33 @@ async def show_chart(callback: CallbackQuery):
         logger.error(f"Chart error: {e}")
         await callback.answer("❌ Ошибка графика.", show_alert=True)
 
-# --- NFT ТРЕКЕР ---
+# --- NFT ТРЕКЕР (С ЭМОДЗИ) ---
 @dp.callback_query(F.data == "nft_tracker")
 async def nft_tracker(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     lang = await get_user_lang(callback.from_user.id)
     
     text = TEXTS[lang]["nft_title"] + "\n\n"
-    image_url = None
     
     async with aiohttp.ClientSession() as session:
-        for name, symbol in NFT_COLLECTIONS.items():
+        for name, (symbol, emoji) in NFT_COLLECTIONS.items():
             try:
-                # Получаем статы и картинку
                 url = f"https://api-mainnet.magiceden.dev/v2/collections/{symbol}/stats"
                 async with session.get(url) as r:
                     if r.status == 200:
                         data = await r.json()
                         floor = data.get("floorPrice", 0) / 1_000_000_000
-                        text += f"🖼 <b>{name}</b>\n┗ Цена: <code>{floor:.2f} SOL</code>\n\n"
+                        text += f"{emoji} <b>{name}</b>\n┗ Цена: <code>{floor:.2f} SOL</code>\n\n"
                     else:
-                        text += f"🖼 <b>{name}</b>\n┗ Цена: <i>Недоступна</i>\n\n"
-                
-                # Берем картинку только для первой (Mad Lads), чтобы не спамить
-                if symbol == "mad_lads":
-                    img_url = f"https://api-mainnet.magiceden.dev/v2/collections/{symbol}"
-                    async with session.get(img_url) as r_img:
-                        if r_img.status == 200:
-                            img_data = await r_img.json()
-                            image_url = img_data.get("image")
+                        text += f"{emoji} <b>{name}</b>\n┗ Цена: <i>Недоступна</i>\n\n"
             except:
-                text += f"🖼 <b>{name}</b>\n┗ Цена: <i>Ошибка</i>\n\n"
+                text += f"{emoji} <b>{name}</b>\n┗ Цена: <i>Ошибка</i>\n\n"
                 
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=TEXTS[lang]["btn_refresh"], callback_data="nft_tracker")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]
     ])
-    
-    try: await callback.message.delete()
-    except: pass
-    
-    if image_url:
-        await bot.send_photo(callback.from_user.id, photo=image_url, caption=text, reply_markup=kb, parse_mode="HTML")
-    else:
-        await bot.send_photo(callback.from_user.id, photo=START_PHOTO, caption=text, reply_markup=kb, parse_mode="HTML")
-        
+    await send_styled_menu(callback, text, kb)
     await callback.answer()
 
 # --- КРАСИВЫЙ ТОП 24 ЧАСА (БЕЗ КВАДРАТОВ И СТЕЙБЛОВ) ---
@@ -1096,7 +1078,6 @@ async def top_movers(callback: CallbackQuery, state: FSMContext):
             async with session.get("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&category=solana-ecosystem&order=price_change_percentage_24h_desc&per_page=15") as r: 
                 data = await r.json()
         
-        # Убираем стейблкоины
         stables = ['USDT', 'USDC', 'USDS', 'DAI', 'FDUSD']
         filtered_data = [c for c in data if c['symbol'].upper() not in stables][:5]
         
@@ -1112,7 +1093,6 @@ async def top_movers(callback: CallbackQuery, state: FSMContext):
             elif price >= 0.01: price_str = f"${price:.4f}"
             else: price_str = f"${price:.6f}"
             
-            # Красивые стрелочки и огоньки вместо квадратов
             if change >= 10: icon = "🔥"
             elif change >= 3: icon = "🚀"
             elif change > 0: icon = "🟢"
@@ -1212,7 +1192,7 @@ async def change_lang(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
 
 async def main():
-    logger.info("Бот запускается (Версия 44: Clean Chat & Images)...")
+    logger.info("Бот запускается (Версия 45: NFT Emojis)...")
     await init_db()
     scheduler.add_job(check_slow, "interval", seconds=60)
     scheduler.add_job(check_fast, "interval", seconds=10)
