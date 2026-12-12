@@ -1,7 +1,8 @@
-# Version 50 (Final Polish, Perfect Images, Clean UI)
+# Version 51 (FIXED Images & Price Loading Bug)
 import asyncio
 import os
 import json
+import urllib.parse
 import aiohttp
 import aiosqlite
 from datetime import datetime, timedelta
@@ -25,12 +26,12 @@ ADMIN_IDS = [int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split("
 
 AFFILIATE_LINK = "https://phantom.com/r/blair05" 
 
-# --- ИДЕАЛЬНЫЕ КАРТИНКИ (БЕЗ ФРУКТОВ) ---
+# --- 100% РАБОЧИЕ КАРТИНКИ ---
 IMG_MAIN = "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=1000&auto=format&fit=crop" # Фиолетовая абстракция
-IMG_LANG = "https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=1000&auto=format&fit=crop" # Цифровая Земля (языки)
-IMG_PRICE = "https://images.unsplash.com/photo-1642543492481-44e81e3914a7?q=80&w=1000&auto=format&fit=crop" # Терминал
-IMG_TOP = "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?q=80&w=1000&auto=format&fit=crop" # Неоновый график вверх
-IMG_NFT = "https://images.unsplash.com/photo-1620641788421-7a1c342ea42e?q=80&w=1000&auto=format&fit=crop" # 3D абстракция
+IMG_LANG = "https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=1000&auto=format&fit=crop" # Земля из космоса
+IMG_PRICE = "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?q=80&w=1000&auto=format&fit=crop" # Неоновый график
+IMG_TOP = "https://images.unsplash.com/photo-1518609878373-06d740f60d8b?q=80&w=1000&auto=format&fit=crop" # Неоновые огни
+IMG_NFT = "https://images.unsplash.com/photo-1620641788421-7a1c342ea42e?q=80&w=1000&auto=format&fit=crop" # 3D Абстракция
 
 DEFAULT_TOKENS = {
     "SOL": "So11111111111111111111111111111111111111112",
@@ -396,7 +397,6 @@ async def start_cmd(message: types.Message, command: CommandObject):
                 if ref_by and ref_by != user_id:
                     await db.execute("UPDATE users SET ref_count = ref_count + 1 WHERE user_id = ?", (ref_by,))
                 await db.commit()
-                # КРАСИВЫЙ ВЫБОР ЯЗЫКА С ФЛАГАМИ И НОВОЙ КАРТИНКОЙ
                 kb = InlineKeyboardMarkup(inline_keyboard=[
                     [InlineKeyboardButton(text="🇷🇺 Русский", callback_data="setlang_ru"), InlineKeyboardButton(text="🇪🇸 Español", callback_data="setlang_es")],
                     [InlineKeyboardButton(text="🇬🇧 English", callback_data="setlang_en")]
@@ -811,6 +811,7 @@ async def fav_del(callback: CallbackQuery):
     await callback.answer(TEXTS[lang]["fav_removed"], show_alert=True)
     await show_favorites(callback)
 
+# --- БАГ С ЦЕНОЙ ИСПРАВЛЕН ЗДЕСЬ ---
 @dp.callback_query(F.data.startswith("info_"))
 async def show_coin_info(callback: CallbackQuery):
     lang = await get_user_lang(callback.from_user.id)
@@ -818,12 +819,11 @@ async def show_coin_info(callback: CallbackQuery):
     cg_id = COINGECKO_IDS.get(ticker)
     
     if not cg_id: return
-    await callback.answer("⏳ Загружаю данные...")
     
     try:
         url = f"https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids={cg_id}"
         async with aiohttp.ClientSession() as session:
-            async with session.get(url) as r:
+            async with session.get(url, timeout=10) as r:
                 data = await r.json()
                 
         if not data:
@@ -837,7 +837,17 @@ async def show_coin_info(callback: CallbackQuery):
         high = format_price(coin['high_24h'])
         low = format_price(coin['low_24h'])
         
-        chart_url = f"https://quickchart.io/chart?c={{type:'sparkline',data:{{datasets:[{{data:[{price*0.95},{price*0.98},{price},{price*1.02},{price*1.05}]}}]}}}}&w=600&h=200&bkg=black&lineColor=8b5cf6"
+        # Генерируем спарклайн (безопасно кодируем URL)
+        chart_config = {
+            "type": "sparkline",
+            "data": {
+                "datasets": [{
+                    "data": [price*0.95, price*0.98, price, price*1.02, price*1.05]
+                }]
+            }
+        }
+        encoded_chart = urllib.parse.quote(json.dumps(chart_config))
+        chart_url = f"https://quickchart.io/chart?c={encoded_chart}&w=600&h=200&bkg=black&lineColor=8b5cf6"
         
         text = TEXTS[lang]["coin_info"].format(
             coin=ticker, symbol="$", price=format_price(price), 
@@ -852,10 +862,11 @@ async def show_coin_info(callback: CallbackQuery):
         try: await callback.message.delete()
         except: pass
         await bot.send_photo(callback.from_user.id, photo=chart_url, caption=text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer() # Отвечаем в самом конце, чтобы не было ошибки
         
     except Exception as e:
         logger.error(f"Info error: {e}")
-        await callback.answer("❌ Ошибка загрузки.", show_alert=True)
+        await callback.answer("❌ Ошибка загрузки. Попробуй позже.", show_alert=True)
 
 # --- ПОРТФЕЛЬ ---
 @dp.callback_query(F.data == "portfolio")
@@ -1129,7 +1140,6 @@ async def top_movers(callback: CallbackQuery, state: FSMContext):
             [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]
         ])
         
-        # ИСПОЛЬЗУЕМ НОВУЮ КАРТИНКУ (БЕЗ ФРУКТОВ)
         await send_styled_menu(callback, text, kb, IMG_TOP)
     except Exception as e: 
         logger.error(e)
@@ -1247,7 +1257,7 @@ async def change_lang(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
 
 async def main():
-    logger.info("Бот запускается (Версия 50: Идеальные картинки)...")
+    logger.info("Бот запускается (Версия 51: ФИКС КАРТИНОК И ЦЕН)...")
     await init_db()
     scheduler.add_job(check_slow, "interval", seconds=60)
     scheduler.add_job(check_fast, "interval", seconds=10)
