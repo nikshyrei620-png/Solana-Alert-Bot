@@ -1,4 +1,4 @@
-# Version 49 (Brought back 4 price buttons)
+# Version 50 (Final Polish, Perfect Images, Clean UI)
 import asyncio
 import os
 import json
@@ -25,11 +25,12 @@ ADMIN_IDS = [int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split("
 
 AFFILIATE_LINK = "https://phantom.com/r/blair05" 
 
-# Разные картинки для разных разделов
-IMG_MAIN = "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=1000&auto=format&fit=crop"
-IMG_PRICE = "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?q=80&w=1000&auto=format&fit=crop"
-IMG_TOP = "https://images.unsplash.com/photo-1550989460-0adf9ea622e2?q=80&w=1000&auto=format&fit=crop"
-IMG_NFT = "https://images.unsplash.com/photo-1620641788421-7a1c342ea42e?q=80&w=1000&auto=format&fit=crop"
+# --- ИДЕАЛЬНЫЕ КАРТИНКИ (БЕЗ ФРУКТОВ) ---
+IMG_MAIN = "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=1000&auto=format&fit=crop" # Фиолетовая абстракция
+IMG_LANG = "https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=1000&auto=format&fit=crop" # Цифровая Земля (языки)
+IMG_PRICE = "https://images.unsplash.com/photo-1642543492481-44e81e3914a7?q=80&w=1000&auto=format&fit=crop" # Терминал
+IMG_TOP = "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?q=80&w=1000&auto=format&fit=crop" # Неоновый график вверх
+IMG_NFT = "https://images.unsplash.com/photo-1620641788421-7a1c342ea42e?q=80&w=1000&auto=format&fit=crop" # 3D абстракция
 
 DEFAULT_TOKENS = {
     "SOL": "So11111111111111111111111111111111111111112",
@@ -144,7 +145,7 @@ TEXTS = {
         "btn_refresh": "🔄 Обновить", "btn_chart24h": "📈 График 24ч",
         
         "choose_lang": "🌐 <b>Выбери язык / Choose language:</b>", "lang_set": "🟣 Язык изменен!",
-        "choose_curr": "💠 <b>Выбери валюту для алерта:</b>", "curr_usd": "🇺🇸 $", "curr_eur": "🇪🇺 €",
+        "choose_curr": "💠 <b>Выбери валюту для алерта:</b>", "curr_usd": "🇺🇸 $ USD", "curr_eur": "🇪🇺 € EUR",
         "choose_cond": "🔮 <b>Что должно произойти?</b>", "cond_above": "📈 Вырастет", "cond_below": "📉 Упадет (Premium)",
         "cond_below_locked": "⚠️ <b>Алерты на падение только в Premium!</b>",
         "choose_type": "🪄 <b>Как задать цель?</b>", "type_price": "💵 По цене", "type_pct": "📊 По проценту",
@@ -395,11 +396,12 @@ async def start_cmd(message: types.Message, command: CommandObject):
                 if ref_by and ref_by != user_id:
                     await db.execute("UPDATE users SET ref_count = ref_count + 1 WHERE user_id = ?", (ref_by,))
                 await db.commit()
+                # КРАСИВЫЙ ВЫБОР ЯЗЫКА С ФЛАГАМИ И НОВОЙ КАРТИНКОЙ
                 kb = InlineKeyboardMarkup(inline_keyboard=[
                     [InlineKeyboardButton(text="🇷🇺 Русский", callback_data="setlang_ru"), InlineKeyboardButton(text="🇪🇸 Español", callback_data="setlang_es")],
                     [InlineKeyboardButton(text="🇬🇧 English", callback_data="setlang_en")]
                 ])
-                await message.answer_photo(photo=IMG_MAIN, caption=TEXTS["ru"]["choose_lang"], reply_markup=kb, parse_mode="HTML")
+                await message.answer_photo(photo=IMG_LANG, caption=TEXTS["ru"]["choose_lang"], reply_markup=kb, parse_mode="HTML")
                 return
     lang = await get_user_lang(user_id)
     await message.answer_photo(photo=IMG_MAIN, caption=TEXTS[lang]["welcome"], reply_markup=await get_main_kb(user_id, lang), parse_mode="HTML")
@@ -422,7 +424,7 @@ async def back_to_main(callback: CallbackQuery, state: FSMContext):
     await send_styled_menu(callback, TEXTS[lang]["welcome"], await get_main_kb(callback.from_user.id, lang), IMG_MAIN)
     await callback.answer()
 
-# --- АЛЕРТЫ (ВОЗВРАЩЕНЫ 4 КНОПКИ) ---
+# --- АЛЕРТЫ ---
 @dp.callback_query(F.data == "add_alert")
 async def add_alert_start(callback: CallbackQuery, state: FSMContext):
     await state.clear()
@@ -493,7 +495,6 @@ async def alert_pick_coin(callback: CallbackQuery, state: FSMContext):
     else:
         await state.update_data(coin=choice, mint=DEFAULT_TOKENS[choice])
         
-        # СПРАШИВАЕМ КУЛДАУН
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="1 раз", callback_data="cd_0"), InlineKeyboardButton(text="Раз в час", callback_data="cd_3600")],
             [InlineKeyboardButton(text="Каждые 5 мин", callback_data="cd_300")],
@@ -518,7 +519,6 @@ async def process_cooldown(callback: CallbackQuery, state: FSMContext):
         current_price = prices.get(DEFAULT_TOKENS[choice], 0)
         if data["currency"] == "EUR": current_price = current_price * await get_eur_rate()
         
-        # ВОЗВРАЩЕНЫ 4 КНОПКИ
         p1_up = current_price * 1.01
         p5_up = current_price * 1.05
         p1_down = current_price * 0.99
@@ -1129,6 +1129,7 @@ async def top_movers(callback: CallbackQuery, state: FSMContext):
             [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]
         ])
         
+        # ИСПОЛЬЗУЕМ НОВУЮ КАРТИНКУ (БЕЗ ФРУКТОВ)
         await send_styled_menu(callback, text, kb, IMG_TOP)
     except Exception as e: 
         logger.error(e)
@@ -1242,11 +1243,11 @@ async def change_lang(callback: CallbackQuery, state: FSMContext):
         [InlineKeyboardButton(text="🇬🇧 English", callback_data="setlang_en")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]
     ])
-    await send_styled_menu(callback, TEXTS[lang]["choose_lang"], kb, IMG_MAIN)
+    await send_styled_menu(callback, TEXTS[lang]["choose_lang"], kb, IMG_LANG)
     await callback.answer()
 
 async def main():
-    logger.info("Бот запускается (Версия 49)...")
+    logger.info("Бот запускается (Версия 50: Идеальные картинки)...")
     await init_db()
     scheduler.add_job(check_slow, "interval", seconds=60)
     scheduler.add_job(check_fast, "interval", seconds=10)
