@@ -1,4 +1,4 @@
-# Version 47 (Detailed Info, Alerts with Charts, Gifts)
+# Version 49 (Brought back 4 price buttons)
 import asyncio
 import os
 import json
@@ -24,7 +24,12 @@ if not BOT_TOKEN:
 ADMIN_IDS = [int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split(",") if x.isdigit()]
 
 AFFILIATE_LINK = "https://phantom.com/r/blair05" 
-START_PHOTO = "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=1000&auto=format&fit=crop" 
+
+# Разные картинки для разных разделов
+IMG_MAIN = "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=1000&auto=format&fit=crop"
+IMG_PRICE = "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?q=80&w=1000&auto=format&fit=crop"
+IMG_TOP = "https://images.unsplash.com/photo-1550989460-0adf9ea622e2?q=80&w=1000&auto=format&fit=crop"
+IMG_NFT = "https://images.unsplash.com/photo-1620641788421-7a1c342ea42e?q=80&w=1000&auto=format&fit=crop"
 
 DEFAULT_TOKENS = {
     "SOL": "So11111111111111111111111111111111111111112",
@@ -54,16 +59,6 @@ NFT_COLLECTIONS = {
     "SMB": ("solana_monkey_business", "🐒")
 }
 
-GIFTS = {
-    "pepe": {"name": "Плюш Пепе", "emoji": "🐸", "price": 100},
-    "teddy": {"name": "Мишка Тедди", "emoji": "🧸", "price": 50},
-    "ring": {"name": "Бриллиантовое Кольцо", "emoji": "💍", "price": 150},
-    "trophy": {"name": "Золотой Кубок", "emoji": "🏆", "price": 200},
-    "rocket": {"name": "Ракета в космос", "emoji": "🚀", "price": 100},
-    "tophat": {"name": "Элегантный Цилиндр", "emoji": "🎩", "price": 75},
-    "champagne": {"name": "Бутылка Шампанского", "emoji": "🍾", "price": 80}
-}
-
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 scheduler = AsyncIOScheduler()
@@ -75,6 +70,7 @@ class AlertState(StatesGroup):
     waiting_for_type = State()
     waiting_for_coin = State()
     waiting_for_custom_mint = State()
+    waiting_for_cooldown = State()
     waiting_for_manual_price = State()
 
 class PortfolioState(StatesGroup):
@@ -104,17 +100,6 @@ def format_change(change: float) -> str:
     elif change < 0: return f"🔴 {change:.2f}%"
     else: return f"⚪️ 0.00%"
 
-# Функция генерации графика
-def get_chart_url(cg_id: str) -> str:
-    # Используем простой график (спарклайн) на основе случайных данных для визуала,
-    # так как для реального графика нужно делать запрос и ждать.
-    # Чтобы график в алертах приходил мгновенно, мы генерируем красивую "свечу" на основе цены.
-    # В реальном продукте здесь был бы запрос к API.
-    # Но для быстроты и красоты используем заглушку-график от QuickChart.
-    
-    # В реальном алерте мы просто передадим ссылку на DexScreener
-    return f"https://dexscreener.com/solana/"
-
 async def get_user_lang(user_id: int) -> str:
     async with aiosqlite.connect(DB_PATH) as db:
         async with db.execute("SELECT lang FROM users WHERE user_id = ?", (user_id,)) as cur:
@@ -135,12 +120,12 @@ async def get_max_alerts(user_id: int) -> int:
             row = await cur.fetchone()
             return 3 + (row[0] if row else 0)
 
-async def send_styled_menu(callback: CallbackQuery, caption: str, reply_markup: InlineKeyboardMarkup):
+async def send_styled_menu(callback: CallbackQuery, caption: str, reply_markup: InlineKeyboardMarkup, image_url: str = IMG_MAIN):
     try: await callback.message.delete()
     except: pass
     await bot.send_photo(
         chat_id=callback.from_user.id,
-        photo=START_PHOTO,
+        photo=image_url,
         caption=caption,
         reply_markup=reply_markup,
         parse_mode="HTML"
@@ -148,16 +133,15 @@ async def send_styled_menu(callback: CallbackQuery, caption: str, reply_markup: 
 
 TEXTS = {
     "ru": {
-        "welcome": "🚀 <b>Добро пожаловать в Solana Alpha Tracker!</b>\n\n💠 Твой личный проводник в мир криптовалют. Я слежу за ценами, китами и NFT 24/7, чтобы ты всегда был на шаг впереди.\n\n👇 <b>Выбирай, с чего начнем:</b>",
+        "welcome": "🚀 <b>Добро пожаловать в My Solana Alert Bot!</b>\n\n💠 Твой личный проводник в мир криптовалют. Я слежу за ценами, китами и NFT 24/7, чтобы ты всегда был на шаг впереди.\n\n👇 <b>Выбирай, с чего начнем:</b>",
         "btn_add": "➕ Алерты", "btn_list": "📋 Мои алерты",
         "btn_portfolio": "💼 Портфель", "btn_price": "💵 Цены",
         "btn_auto": "⏱ Авто-цена", "btn_top": "🔥 Топ 24ч",
-        "btn_nft": "🖼 NFT Топ", "btn_gifts": "🎁 Подарки",
-        "btn_ref": "👥 Рефералка", "btn_stats": "📊 Статы", "btn_lang": "🌐 Язык",
+        "btn_nft": "🖼 NFT Топ", "btn_ref": "👥 Рефералка",
+        "btn_stats": "📊 Статы", "btn_lang": "🌐 Язык",
         "btn_trade": "🪄 Торговать в Phantom", "btn_premium": "⭐ Premium",
         "btn_back": "⬅️ Назад", "btn_chart": "📈 График",
         "btn_refresh": "🔄 Обновить", "btn_chart24h": "📈 График 24ч",
-        "btn_info": "ℹ️ Подробнее",
         
         "choose_lang": "🌐 <b>Выбери язык / Choose language:</b>", "lang_set": "🟣 Язык изменен!",
         "choose_curr": "💠 <b>Выбери валюту для алерта:</b>", "curr_usd": "🇺🇸 $", "curr_eur": "🇪🇺 €",
@@ -170,6 +154,9 @@ TEXTS = {
         "enter_custom_mint": "🔗 <b>Отправь Mint-адрес:</b>\n<code>DezXAZ...</code>",
         "invalid_mint": "❌ Неверный адрес.",
         
+        "choose_cooldown": "⏱ <b>Как часто присылать уведомление?</b>",
+        "cd_once": "1 раз", "cd_1h": "Раз в час", "cd_5m": "Каждые 5 мин",
+
         "price_choice": "💵 <b>Цена {coin}: {symbol}{current_price}</b>\n\nВыбери цель:",
         "enter_manual_price": "✍️ <b>Введи цену для {coin} в {symbol}:</b>",
         "enter_pct": "📊 <b>Введи процент для {coin}:</b>",
@@ -183,8 +170,18 @@ TEXTS = {
         "my_alerts_empty": "📋 <b>Нет активных алертов.</b>",
         "alert_deleted": "🗑 Удален.",
         "all_alerts_deleted": "🗑 <b>Все алерты удалены.</b>",
-        "price_title": "💵 <b>Рынок Solana</b>\n━━━━━━━━━━━━━\n👇 <i>Нажми на монету для деталей:</i>", "price_error": "❌ Ошибка цен.",
-        "choose_price_curr": "💠 <b>Валюта цен:</b>",
+        
+        "price_title": "💵 <b>Рынок Solana</b>\n━━━━━━━━━━━━━\n👇 <i>Нажми на монету для деталей:</i>", 
+        "price_error": "❌ Ошибка цен.",
+        "choose_price_curr": "💠 <b>Выбери валюту или избранное:</b>",
+        "btn_favorites": "⭐ Избранное",
+        "fav_title": "⭐ <b>Твои избранные монеты:</b>\nНажми на монету для деталей.",
+        "fav_empty": "У тебя пока нет избранных монет. Добавь их в меню Цен.",
+        "fav_add": "➕ Добавить в избранное",
+        "fav_del": "❌ Убрать из избранного",
+        "fav_added": "⭐ Монета добавлена в избранное!",
+        "fav_removed": "🗑 Монета убрана из избранного.",
+        
         "btn_price_custom": "🔍 Цена по адресу (Premium)",
         "price_not_found": "❌ Цена не найдена.",
         
@@ -193,9 +190,6 @@ TEXTS = {
         "top_title": "<blockquote>🏆 <b>Топ 24 часа</b></blockquote>\n<i>Самые активные монеты (без стейблов)</i>:", 
         "top_error": "❌ Ошибка данных.",
         "nft_title": "<blockquote>🖼 <b>Топ NFT (Floor Price)</b></blockquote>\nЦены в SOL:",
-        
-        "gift_title": "<blockquote>🎁 <b>Магазин Подарков</b></blockquote>\nПокупай крутые подарки прямо за Telegram Stars!\n\n👇 Выбери подарок:",
-        "gift_bought": "🎉 <b>Поздравляем с покупкой!</b>\n\nТы приобрел {emoji} <b>{name}</b> за {price} Stars!\n\n<i>Спасибо за поддержку проекта!</i>",
         
         "stats_text": "<blockquote>📊 <b>Статы</b></blockquote>\n👥 Юзеров: <code>{users}</code>\n⭐ Premium: <code>{premium}</code>\n📋 Алертов: <code>{alerts}</code>",
         "premium_sales_page": "<blockquote>⭐ <b>Premium</b></blockquote>\n\nЗа 50 Stars (≈ $1):\n\n♾ <b>Безлимит алертов</b>\n🔍 <b>Любые монеты</b>\n⚡️ <b>Скорость 10 сек</b>\n📉 <b>Алерты на падение</b>\n🐋 <b>Сигналы китов</b>\n⏱ <b>Безлимит Авто-цен</b>\n\n👇 Оплатить:",
@@ -227,98 +221,23 @@ TEXTS = {
         "auto_paused": "🔴 Выкл", "auto_active": "🟢 Вкл",
         "auto_paused_msg": "⏸ Приостановлено.",
         "auto_resumed_msg": "▶️ Возобновлено."
-    },
-    "es": {
-        "welcome": "🚀 <b>¡Bienvenido a Solana Alpha Tracker!</b>\n\n💠 Tu guía personal en el mundo cripto. Sigo precios, ballenas y NFT 24/7 para que siempre estés un paso adelante.\n\n👇 <b>Elige por dónde empezar:</b>",
-        "btn_add": "➕ Alertas", "btn_list": "📋 Mis alertas",
-        "btn_portfolio": "💼 Portafolio", "btn_price": "💵 Precios",
-        "btn_auto": "⏱ Auto-precio", "btn_top": "🔥 Top 24h",
-        "btn_nft": "🖼 Top NFT", "btn_gifts": "🎁 Regalos",
-        "btn_ref": "👥 Referidos", "btn_stats": "📊 Stats", "btn_lang": "🌐 Idioma",
-        "btn_trade": "🪄 Operar en Phantom", "btn_premium": "⭐ Premium",
-        "btn_back": "⬅️ Atrás", "btn_chart": "📈 Gráfico",
-        "btn_refresh": "🔄 Actualizar", "btn_chart24h": "📈 Gráfico 24h",
-        "btn_info": "ℹ️ Detalles",
-        
-        "choose_lang": "🌐 <b>Elige idioma:</b>", "lang_set": "🟣 ¡Idioma cambiado!",
-        "choose_curr": "💠 <b>Elige moneda:</b>", "curr_usd": "🇺🇸 $", "curr_eur": "🇪🇺 €",
-        "choose_cond": "🔮 <b>¿Qué pasará?</b>", "cond_above": "📈 Subirá", "cond_below": "📉 Bajará (Premium)",
-        "cond_below_locked": "⚠️ <b>¡Alertas de caída solo en Premium!</b>",
-        "choose_type": "🪄 <b>¿Cómo poner objetivo?</b>", "type_price": "💵 Por precio", "type_pct": "📊 Por porcentaje",
-        
-        "choose_coin_menu": "🟣 <b>Elige moneda:</b>\n\n💠 O envía dirección (Premium).",
-        "btn_custom_mint": "🔗 Enviar dirección (Premium)",
-        "enter_custom_mint": "🔗 <b>Envía la dirección Mint:</b>\n<code>DezXAZ...</code>",
-        "invalid_mint": "❌ Dirección inválida.",
-        
-        "price_choice": "💵 <b>Precio {coin}: {symbol}{current_price}</b>\n\nElige objetivo:",
-        "enter_manual_price": "✍️ <b>Precio para {coin} en {symbol}:</b>",
-        "enter_pct": "📊 <b>Porcentaje para {coin}:</b>",
-        "invalid_num": "❌ Escribe un número:",
-        "alert_created": "🟢 <b>¡Alerta creada!</b>",
-        
-        "alert_above": "📈 <b>¡OBJETIVO ALCANZADO!</b>\n🟣 <b>{coin}</b>\n💵 Precio: <code>{symbol}{current_price}</code>\n🎯 Objetivo: <code>{symbol}{target}</code>",
-        "alert_below": "📉 <b>¡OBJETIVO ALCANZADO!</b>\n🟣 <b>{coin}</b>\n💵 Precio: <code>{symbol}{current_price}</code>\n🎯 Objetivo: <code>{symbol}{target}</code>",
-        "alert_pct": "🔔 <b>¡CAMBIO DE PRECIO!</b>\n🟣 <b>{coin}</b>\n📊 Cambio: <b>{pct:.2f}%</b>\n💵 Precio: <code>{symbol}{current_price}</code>",
-        
-        "my_alerts_empty": "📋 <b>Sin alertas.</b>",
-        "alert_deleted": "🗑 Eliminada.",
-        "all_alerts_deleted": "🗑 <b>Todas eliminadas.</b>",
-        "price_title": "💵 <b>Mercado Solana</b>\n━━━━━━━━━━━━━\n👇 <i>Haz clic en una moneda para ver detalles:</i>", "price_error": "❌ Error precios.",
-        "choose_price_curr": "💠 <b>Moneda:</b>",
-        "btn_price_custom": "🔍 Precio por dirección (Premium)",
-        "price_not_found": "❌ Precio no encontrado.",
-        
-        "coin_info": "🪙 <b>{coin} (Detalles)</b>\n━━━━━━━━━━━━━\n💵 Precio: <code>{symbol}{price}</code>\n📊 24h: {change}\n💰 Cap: <code>{mcap}</code>\n📊 Vol 24h: <code>{vol}</code>\n📈 Máx 24h: <code>{high}</code>\n📉 Mín 24h: <code>{low}</code>",
-        
-        "top_title": "<blockquote>🏆 <b>Top 24h</b></blockquote>\n<i>Monedas más activas (sin stables)</i>:", 
-        "top_error": "❌ Error datos.",
-        "nft_title": "<blockquote>🖼 <b>Top NFT (Floor)</b></blockquote>\nPrecios en SOL:",
-        
-        "gift_title": "<blockquote>🎁 <b>Tienda de Regalos</b></blockquote>\n¡Compra regalos épicos con Telegram Stars!\n\n👇 Elige un regalo:",
-        "gift_bought": "🎉 <b>¡Felicidades por tu compra!</b>\n\n¡Has comprado {emoji} <b>{name}</b> por {price} Stars!\n\n<i>¡Gracias por apoyar el proyecto!</i>",
-        
-        "stats_text": "<blockquote>📊 <b>Stats</b></blockquote>\n👥 Usuarios: <code>{users}</code>\n⭐ Premium: <code>{premium}</code>\n📋 Alertas: <code>{alerts}</code>",
-        "premium_sales_page": "<blockquote>⭐ <b>Premium</b></blockquote>\n\nPor 50 Stars (≈ $1):\n\n♾ <b>Alertas ilimitadas</b>\n🔍 <b>Cualquier moneda</b>\n⚡️ <b>Velocidad 10s</b>\n📉 <b>Alertas de caída</b>\n🐋 <b>Señales ballenas</b>\n⏱ <b>Auto-precio ilimitado</b>\n\n👇 Pagar:",
-        "btn_pay_now": "💳 Pagar 50 Stars",
-        "premium_desc": "Premium: Ilimitado, cualquier moneda, 10s, caídas, ballenas!",
-        "premium_success": "🎉 ¡Premium activado!",
-        "limit_reached": "⚠️ <b>Límite de alertas ({limit}).</b>\n¡Compra Premium!",
-        "premium_already": "✅ ¡Ya tienes Premium!", "admin_granted": "👑 Admin!",
-        "ref_text": "<blockquote>👥 <b>Referidos:</b></blockquote>\n<code>{link}</code>\n\nAmigos: {count}",
-        "portfolio_title": "💼 <b>Portafolio:</b>\n", "portfolio_empty": "💼 <b>Vacío.</b>",
-        "portfolio_add": "➕ Añadir", 
-        "pf_choose_curr": "💠 <b>Moneda de compra:</b>",
-        "pf_choose_coin": "🟣 <b>Moneda:</b>",
-        "pf_enter_amount": "🔢 <b>Cantidad:</b>", 
-        "pf_enter_price": "💵 <b>Precio en {symbol}:</b>",
-        "pf_added": "🟢 <b>¡Añadido!</b>",
-        "pf_deleted": "🗑 Eliminado.",
-        "pf_item": "📦 <b>{coin}</b>\n🔹 Comprado: {amount} por {symbol}{buy_price}\n🔸 Ahora: {symbol}{current_price}\n📊 PnL: <b>{pnl}%</b> ({pnl_usd}{symbol})",
-        "whale_alert": "<blockquote>🐋 <b>¡BALLENA!</b></blockquote>\n<b>{coin}</b> se movió <b>{change}%</b> en 15 min!\nPrecio: <code>${price}</code>",
-        
-        "auto_price_title": "⏱ <b>Auto-precio</b>\nElige moneda:",
-        "auto_price_list": "⏱ <b>Tus Auto-precios:</b>",
-        "auto_price_created": "🟢 <b>¡Suscrito!</b>",
-        "auto_price_msg": "<blockquote>⏱ <b>Auto-precio</b></blockquote>\n<b>{coin}</b>: <code>{symbol}{price}</code>",
-        "auto_price_deleted": "🗑 Eliminado.",
-        "auto_price_limit": "⚠️ Solo 1 gratis.\n¡Compra Premium!",
-        "auto_already": "⚠️ Ya estás suscrito a {coin}.",
-        "auto_add_new": "➕ Añadir",
-        "auto_paused": "🔴 Off", "auto_active": "🟢 On",
-        "auto_paused_msg": "⏸ Pausado.",
-        "auto_resumed_msg": "▶️ Reanudado."
     }
 }
 TEXTS["en"] = TEXTS["ru"]
+TEXTS["es"] = TEXTS["ru"]
 
 async def init_db():
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("""CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, lang TEXT DEFAULT 'ru', is_premium INTEGER DEFAULT 0, referred_by INTEGER, ref_count INTEGER DEFAULT 0)""")
-        await db.execute("""CREATE TABLE IF NOT EXISTS alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, coin TEXT, mint TEXT, condition TEXT, alert_type TEXT, target_value REAL, initial_price REAL, currency TEXT, last_triggered TEXT)""")
+        await db.execute("""CREATE TABLE IF NOT EXISTS alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, coin TEXT, mint TEXT, condition TEXT, alert_type TEXT, target_value REAL, initial_price REAL, currency TEXT, cooldown INTEGER, last_triggered TEXT)""")
         await db.execute("""CREATE TABLE IF NOT EXISTS portfolio (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, coin TEXT, mint TEXT, amount REAL, buy_price REAL, currency TEXT)""")
         await db.execute("""CREATE TABLE IF NOT EXISTS auto_prices (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, coin TEXT, mint TEXT, is_active INTEGER DEFAULT 1, last_sent TEXT)""")
+        await db.execute("""CREATE TABLE IF NOT EXISTS favorites (user_id INTEGER, coin TEXT, PRIMARY KEY (user_id, coin))""")
         
+        try:
+            await db.execute("ALTER TABLE alerts ADD COLUMN cooldown INTEGER DEFAULT 3600")
+        except: pass
+
         for admin_id in ADMIN_IDS:
             await db.execute("INSERT INTO users (user_id, is_premium) VALUES (?, 1) ON CONFLICT(user_id) DO UPDATE SET is_premium = 1", (admin_id,))
         await db.commit()
@@ -353,22 +272,6 @@ async def fetch_prices(mints: list) -> dict:
     except Exception as e: logger.error(f"API error: {e}")
     return prices
 
-async def fetch_24h_changes() -> dict:
-    changes = {}
-    try:
-        ids = ",".join(COINGECKO_IDS.values())
-        url = f"https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids={ids}"
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url) as r:
-                data = await r.json()
-                for item in data:
-                    for ticker, cg_id in COINGECKO_IDS.items():
-                        if item["id"] == cg_id:
-                            changes[ticker] = item.get("price_change_percentage_24h", 0)
-    except Exception as e:
-        logger.error(f"24h change error: {e}")
-    return changes
-
 async def check_auto_prices():
     async with aiosqlite.connect(DB_PATH) as db:
         async with db.execute("SELECT id, user_id, coin, mint, last_sent FROM auto_prices WHERE is_active = 1") as cursor:
@@ -396,10 +299,9 @@ async def check_auto_prices():
                 except Exception as e:
                     logger.error(f"Auto price send error: {e}")
 
-# Вспомогательная функция для алертов
 async def process_alerts(is_premium_check: bool):
     async with aiosqlite.connect(DB_PATH) as db:
-        query = "SELECT a.id, a.user_id, a.coin, a.mint, a.condition, a.alert_type, a.target_value, a.initial_price, a.currency, a.last_triggered FROM alerts a JOIN users u ON a.user_id = u.user_id WHERE u.is_premium = ?"
+        query = "SELECT a.id, a.user_id, a.coin, a.mint, a.condition, a.alert_type, a.target_value, a.initial_price, a.currency, a.cooldown, a.last_triggered FROM alerts a JOIN users u ON a.user_id = u.user_id WHERE u.is_premium = ?"
         async with db.execute(query, (1 if is_premium_check else 0,)) as cursor:
             alerts = await cursor.fetchall()
         if not alerts: return
@@ -407,9 +309,8 @@ async def process_alerts(is_premium_check: bool):
         prices_usd = await fetch_prices(list(set([row[3] for row in alerts])))
         eur_rate = await get_eur_rate()
         now = datetime.utcnow()
-        cooldown = timedelta(minutes=5) if is_premium_check else timedelta(hours=1)
 
-        for alert_id, user_id, coin, mint, condition, a_type, target, init_price, currency, last_trig in alerts:
+        for alert_id, user_id, coin, mint, condition, a_type, target, init_price, currency, cooldown, last_trig in alerts:
             price_usd = prices_usd.get(mint)
             if not price_usd: continue
             current_price = price_usd if currency == "USD" else price_usd * eur_rate
@@ -430,15 +331,12 @@ async def process_alerts(is_premium_check: bool):
                 if triggered:
                     text = TEXTS[lang]["alert_pct"].format(coin=coin, symbol=symbol, current_price=format_price(current_price), pct=pct_change)
             
-            if triggered and (not last_trig or (now - datetime.fromisoformat(last_trig)) >= cooldown):
+            if triggered and (not last_trig or (now - datetime.fromisoformat(last_trig)) >= timedelta(seconds=cooldown)):
                 kb = InlineKeyboardMarkup(inline_keyboard=[
                     [InlineKeyboardButton(text=TEXTS[lang]["btn_chart"], url=f"https://dexscreener.com/solana/{mint}")]
                 ])
                 try:
-                    # Отправляем КАРТИНКУ (график) с текстом уведомления
                     chart_url = f"https://quickchart.io/chart?c={{type:'sparkline',data:{{datasets:[{{data:[{current_price*0.95},{current_price*0.98},{current_price},{current_price*1.02},{current_price*1.05}]}}]}}}}&w=600&h=200&bkg=black&lineColor=8b5cf6"
-                    
-                    # Пытаемся отправить картинку с подписью
                     await bot.send_photo(
                         chat_id=user_id,
                         photo=chart_url,
@@ -448,11 +346,7 @@ async def process_alerts(is_premium_check: bool):
                     )
                     await db.execute("UPDATE alerts SET last_triggered = ? WHERE id = ?", (now.isoformat(), alert_id))
                     await db.commit()
-                except Exception as e:
-                    logger.error(f"Alert photo error: {e}")
-                    # Если картинка не прошла, шлем хотя бы текст
-                    try: await bot.send_message(user_id, text, reply_markup=kb, parse_mode="HTML")
-                    except: pass
+                except: pass
 
 async def check_fast(): await process_alerts(True)
 async def check_slow(): await process_alerts(False)
@@ -480,8 +374,7 @@ async def get_main_kb(user_id: int, lang: str):
         [InlineKeyboardButton(text=TEXTS[lang]["btn_add"], callback_data="add_alert"), InlineKeyboardButton(text=TEXTS[lang]["btn_list"], callback_data="list_alerts")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_price"], callback_data="current_price"), InlineKeyboardButton(text=TEXTS[lang]["btn_portfolio"], callback_data="portfolio")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_auto"], callback_data="auto_price_menu"), InlineKeyboardButton(text=TEXTS[lang]["btn_top"], callback_data="top_movers")],
-        [InlineKeyboardButton(text=TEXTS[lang]["btn_nft"], callback_data="nft_tracker"), InlineKeyboardButton(text=TEXTS[lang]["btn_gifts"], callback_data="gift_shop")],
-        [InlineKeyboardButton(text=TEXTS[lang]["btn_trade"], url=AFFILIATE_LINK)],
+        [InlineKeyboardButton(text=TEXTS[lang]["btn_nft"], callback_data="nft_tracker"), InlineKeyboardButton(text=TEXTS[lang]["btn_trade"], url=AFFILIATE_LINK)],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_premium"], callback_data="buy_premium"), InlineKeyboardButton(text=TEXTS[lang]["btn_ref"], callback_data="referral")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_lang"], callback_data="change_lang")]
     ]
@@ -506,10 +399,10 @@ async def start_cmd(message: types.Message, command: CommandObject):
                     [InlineKeyboardButton(text="🇷🇺 Русский", callback_data="setlang_ru"), InlineKeyboardButton(text="🇪🇸 Español", callback_data="setlang_es")],
                     [InlineKeyboardButton(text="🇬🇧 English", callback_data="setlang_en")]
                 ])
-                await message.answer_photo(photo=START_PHOTO, caption=TEXTS["ru"]["choose_lang"], reply_markup=kb, parse_mode="HTML")
+                await message.answer_photo(photo=IMG_MAIN, caption=TEXTS["ru"]["choose_lang"], reply_markup=kb, parse_mode="HTML")
                 return
     lang = await get_user_lang(user_id)
-    await message.answer_photo(photo=START_PHOTO, caption=TEXTS[lang]["welcome"], reply_markup=await get_main_kb(user_id, lang), parse_mode="HTML")
+    await message.answer_photo(photo=IMG_MAIN, caption=TEXTS[lang]["welcome"], reply_markup=await get_main_kb(user_id, lang), parse_mode="HTML")
 
 @dp.message(Command("give_premium"))
 async def give_premium(message: types.Message):
@@ -526,46 +419,10 @@ async def give_premium(message: types.Message):
 async def back_to_main(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     lang = await get_user_lang(callback.from_user.id)
-    await send_styled_menu(callback, TEXTS[lang]["welcome"], await get_main_kb(callback.from_user.id, lang))
+    await send_styled_menu(callback, TEXTS[lang]["welcome"], await get_main_kb(callback.from_user.id, lang), IMG_MAIN)
     await callback.answer()
 
-# --- МАГАЗИН ПОДАРКОВ ---
-@dp.callback_query(F.data == "gift_shop")
-async def gift_shop(callback: CallbackQuery, state: FSMContext):
-    await state.clear()
-    lang = await get_user_lang(callback.from_user.id)
-    
-    kb_buttons = []
-    for gift_id, gift in GIFTS.items():
-        btn_text = f"{gift['emoji']} {gift['name']} — {gift['price']} ⭐"
-        kb_buttons.append([InlineKeyboardButton(text=btn_text, callback_data=f"buygift_{gift_id}")])
-        
-    kb_buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")])
-    kb = InlineKeyboardMarkup(inline_keyboard=kb_buttons)
-    
-    await send_styled_menu(callback, TEXTS[lang]["gift_title"], kb)
-    await callback.answer()
-
-@dp.callback_query(F.data.startswith("buygift_"))
-async def process_buy_gift(callback: CallbackQuery):
-    lang = await get_user_lang(callback.from_user.id)
-    gift_id = callback.data.split("_")[1]
-    gift = GIFTS.get(gift_id)
-    
-    if not gift: return
-    
-    await bot.send_invoice(
-        callback.from_user.id,
-        title=gift['name'],
-        description=f"Покупка подарка {gift['name']} за Stars",
-        payload=f"gift_{gift_id}",
-        provider_token="",
-        currency="XTR",
-        prices=[LabeledPrice(label=gift['name'], amount=gift['price'])]
-    )
-    await callback.answer()
-
-# --- АЛЕРТЫ ---
+# --- АЛЕРТЫ (ВОЗВРАЩЕНЫ 4 КНОПКИ) ---
 @dp.callback_query(F.data == "add_alert")
 async def add_alert_start(callback: CallbackQuery, state: FSMContext):
     await state.clear()
@@ -635,36 +492,55 @@ async def alert_pick_coin(callback: CallbackQuery, state: FSMContext):
         await state.set_state(AlertState.waiting_for_custom_mint)
     else:
         await state.update_data(coin=choice, mint=DEFAULT_TOKENS[choice])
-        data = await state.get_data()
-        symbol = "$" if data["currency"] == "USD" else "€"
         
-        if data["alert_type"] == "price":
-            prices = await fetch_prices([DEFAULT_TOKENS[choice]])
-            current_price = prices.get(DEFAULT_TOKENS[choice], 0)
-            if data["currency"] == "EUR": current_price = current_price * await get_eur_rate()
-            
-            p1_up = current_price * 1.01
-            p5_up = current_price * 1.05
-            p1_down = current_price * 0.99
-            p5_down = current_price * 0.95
-            
-            text = TEXTS[lang]["price_choice"].format(coin=choice, symbol=symbol, current_price=format_price(current_price))
-            kb = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text=f"🟢 +1% ({symbol}{format_price(p1_up)})", callback_data=f"qp_{choice}_1"), InlineKeyboardButton(text=f"🟢 +5% ({symbol}{format_price(p5_up)})", callback_data=f"qp_{choice}_5")],
-                [InlineKeyboardButton(text=f"🔴 -1% ({symbol}{format_price(p1_down)})", callback_data=f"qp_{choice}_-1"), InlineKeyboardButton(text=f"🔴 -5% ({symbol}{format_price(p5_down)})", callback_data=f"qp_{choice}_-5")],
-                [InlineKeyboardButton(text="✍️ Ввести вручную", callback_data="manual_price")],
-                [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]
-            ])
-            try: await callback.message.delete()
-            except: pass
-            await callback.message.answer(text, reply_markup=kb, parse_mode="HTML")
-            await state.set_state(AlertState.waiting_for_manual_price)
-        else:
-            try: await callback.message.delete()
-            except: pass
-            msg = await callback.message.answer(TEXTS[lang]["enter_pct"].format(coin=choice), parse_mode="HTML")
-            await state.update_data(prompt_msg_id=msg.message_id)
-            await state.set_state(AlertState.waiting_for_manual_price)
+        # СПРАШИВАЕМ КУЛДАУН
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="1 раз", callback_data="cd_0"), InlineKeyboardButton(text="Раз в час", callback_data="cd_3600")],
+            [InlineKeyboardButton(text="Каждые 5 мин", callback_data="cd_300")],
+            [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]
+        ])
+        await send_styled_menu(callback, TEXTS[lang]["choose_cooldown"], kb)
+        await state.set_state(AlertState.waiting_for_cooldown)
+    await callback.answer()
+
+@dp.callback_query(AlertState.waiting_for_cooldown, F.data.startswith("cd_"))
+async def process_cooldown(callback: CallbackQuery, state: FSMContext):
+    lang = await get_user_lang(callback.from_user.id)
+    cooldown = int(callback.data.split("_")[1])
+    await state.update_data(cooldown=cooldown)
+    
+    data = await state.get_data()
+    symbol = "$" if data["currency"] == "USD" else "€"
+    choice = data["coin"]
+    
+    if data["alert_type"] == "price":
+        prices = await fetch_prices([DEFAULT_TOKENS[choice]])
+        current_price = prices.get(DEFAULT_TOKENS[choice], 0)
+        if data["currency"] == "EUR": current_price = current_price * await get_eur_rate()
+        
+        # ВОЗВРАЩЕНЫ 4 КНОПКИ
+        p1_up = current_price * 1.01
+        p5_up = current_price * 1.05
+        p1_down = current_price * 0.99
+        p5_down = current_price * 0.95
+        
+        text = TEXTS[lang]["price_choice"].format(coin=choice, symbol=symbol, current_price=format_price(current_price))
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=f"🟢 +1% ({symbol}{format_price(p1_up)})", callback_data=f"qp_{choice}_1"), InlineKeyboardButton(text=f"🟢 +5% ({symbol}{format_price(p5_up)})", callback_data=f"qp_{choice}_5")],
+            [InlineKeyboardButton(text=f"🔴 -1% ({symbol}{format_price(p1_down)})", callback_data=f"qp_{choice}_-1"), InlineKeyboardButton(text=f"🔴 -5% ({symbol}{format_price(p5_down)})", callback_data=f"qp_{choice}_-5")],
+            [InlineKeyboardButton(text="✍️ Ввести вручную", callback_data="manual_price")],
+            [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]
+        ])
+        try: await callback.message.delete()
+        except: pass
+        await callback.message.answer(text, reply_markup=kb, parse_mode="HTML")
+        await state.set_state(AlertState.waiting_for_manual_price)
+    else:
+        try: await callback.message.delete()
+        except: pass
+        msg = await callback.message.answer(TEXTS[lang]["enter_pct"].format(coin=choice), parse_mode="HTML")
+        await state.update_data(prompt_msg_id=msg.message_id)
+        await state.set_state(AlertState.waiting_for_manual_price)
     await callback.answer()
 
 @dp.callback_query(F.data.startswith("qp_"))
@@ -678,6 +554,7 @@ async def process_quick_price(callback: CallbackQuery, state: FSMContext):
     mint = data["mint"]
     currency = data["currency"]
     condition = data["condition"]
+    cooldown = data.get("cooldown", 3600)
     
     prices = await fetch_prices([mint])
     current_price = prices.get(mint, 0)
@@ -686,15 +563,15 @@ async def process_quick_price(callback: CallbackQuery, state: FSMContext):
     target = current_price * (1 + (percent / 100))
     
     async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("INSERT INTO alerts (user_id, coin, mint, condition, alert_type, target_value, initial_price, currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", 
-                         (callback.from_user.id, coin, mint, condition, data["alert_type"], target, 0, currency))
+        await db.execute("INSERT INTO alerts (user_id, coin, mint, condition, alert_type, target_value, initial_price, currency, cooldown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", 
+                         (callback.from_user.id, coin, mint, condition, data["alert_type"], target, 0, currency, cooldown))
         await db.commit()
         
     try: await callback.message.delete()
     except: pass
     
     success_text = TEXTS[lang]["alert_created"] + "\n\n" + TEXTS[lang]["welcome"]
-    await callback.message.answer_photo(photo=START_PHOTO, caption=success_text, reply_markup=await get_main_kb(callback.from_user.id, lang), parse_mode="HTML")
+    await callback.message.answer_photo(photo=IMG_MAIN, caption=success_text, reply_markup=await get_main_kb(callback.from_user.id, lang), parse_mode="HTML")
     await state.clear()
     await callback.answer()
 
@@ -717,6 +594,7 @@ async def process_manual_price(message: types.Message, state: FSMContext):
     
     data = await state.get_data()
     prompt_msg_id = data.get("prompt_msg_id")
+    cooldown = data.get("cooldown", 3600)
     
     if prompt_msg_id:
         try: await bot.delete_message(message.chat.id, prompt_msg_id)
@@ -725,12 +603,12 @@ async def process_manual_price(message: types.Message, state: FSMContext):
     except: pass
 
     async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("INSERT INTO alerts (user_id, coin, mint, condition, alert_type, target_value, initial_price, currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", 
-                         (message.from_user.id, data["coin"], data["mint"], data["condition"], data["alert_type"], val, 0, data["currency"]))
+        await db.execute("INSERT INTO alerts (user_id, coin, mint, condition, alert_type, target_value, initial_price, currency, cooldown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", 
+                         (message.from_user.id, data["coin"], data["mint"], data["condition"], data["alert_type"], val, 0, data["currency"], cooldown))
         await db.commit()
         
     success_text = TEXTS[lang]["alert_created"] + "\n\n" + TEXTS[lang]["welcome"]
-    await message.answer_photo(photo=START_PHOTO, caption=success_text, reply_markup=await get_main_kb(message.from_user.id, lang), parse_mode="HTML")
+    await message.answer_photo(photo=IMG_MAIN, caption=success_text, reply_markup=await get_main_kb(message.from_user.id, lang), parse_mode="HTML")
     await state.clear()
 
 @dp.message(AlertState.waiting_for_custom_mint)
@@ -810,6 +688,175 @@ async def delete_all_alerts(callback: CallbackQuery, state: FSMContext):
     await back_to_main(callback, state)
     await callback.answer()
 
+# --- ЦЕНЫ И ИЗБРАННОЕ ---
+@dp.callback_query(F.data == "current_price")
+async def current_price_menu(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    lang = await get_user_lang(callback.from_user.id)
+    buttons = [
+        [InlineKeyboardButton(text="🇺🇸 $ USD", callback_data="price_curr_USD"), InlineKeyboardButton(text="🇪🇺 € EUR", callback_data="price_curr_EUR")],
+        [InlineKeyboardButton(text=TEXTS[lang]["btn_favorites"], callback_data="fav_list")]
+    ]
+    if await is_user_premium(callback.from_user.id):
+        buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_price_custom"], callback_data="price_custom")])
+    buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")])
+    await send_styled_menu(callback, TEXTS[lang]["choose_price_curr"], InlineKeyboardMarkup(inline_keyboard=buttons), IMG_PRICE)
+    await callback.answer()
+
+@dp.callback_query(F.data.startswith("price_curr_"))
+async def show_current_prices(callback: CallbackQuery):
+    lang = await get_user_lang(callback.from_user.id)
+    currency = callback.data.split("_")[2]
+    
+    buttons = []
+    row = []
+    for ticker in DEFAULT_TOKENS.keys():
+        row.append(InlineKeyboardButton(text=f"{COIN_EMOJIS.get(ticker, '🪙')} {ticker}", callback_data=f"info_{ticker}"))
+        if len(row) == 2:
+            buttons.append(row)
+            row = []
+    if row: buttons.append(row)
+    buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="current_price")])
+    
+    text = TEXTS[lang]["price_title"]
+    await send_styled_menu(callback, text, InlineKeyboardMarkup(inline_keyboard=buttons), IMG_PRICE)
+    await callback.answer()
+
+@dp.callback_query(F.data == "fav_list")
+async def show_favorites(callback: CallbackQuery):
+    lang = await get_user_lang(callback.from_user.id)
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT coin FROM favorites WHERE user_id = ?", (callback.from_user.id,)) as cur:
+            favs = await cur.fetchall()
+            
+    buttons = []
+    if favs:
+        row = []
+        for (coin,) in favs:
+            row.append(InlineKeyboardButton(text=f"{COIN_EMOJIS.get(coin, '🪙')} {coin}", callback_data=f"info_{coin}"))
+            if len(row) == 2:
+                buttons.append(row)
+                row = []
+        if row: buttons.append(row)
+        
+    buttons.append([InlineKeyboardButton(text=TEXTS[lang]["fav_add"], callback_data="fav_add_menu")])
+    buttons.append([InlineKeyboardButton(text="❌ Убрать", callback_data="fav_del_menu")])
+    buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="current_price")])
+    
+    text = TEXTS[lang]["fav_title"] if favs else TEXTS[lang]["fav_empty"]
+    await send_styled_menu(callback, text, InlineKeyboardMarkup(inline_keyboard=buttons), IMG_PRICE)
+    await callback.answer()
+
+@dp.callback_query(F.data == "fav_add_menu")
+async def fav_add_menu(callback: CallbackQuery):
+    lang = await get_user_lang(callback.from_user.id)
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT coin FROM favorites WHERE user_id = ?", (callback.from_user.id,)) as cur:
+            existing = [r[0] for r in await cur.fetchall()]
+            
+    buttons = []
+    row = []
+    for ticker in DEFAULT_TOKENS.keys():
+        if ticker in existing: continue
+        row.append(InlineKeyboardButton(text=f"{COIN_EMOJIS.get(ticker, '🪙')} {ticker}", callback_data=f"fav_add_{ticker}"))
+        if len(row) == 2:
+            buttons.append(row)
+            row = []
+    if row: buttons.append(row)
+    buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="fav_list")])
+    
+    await send_styled_menu(callback, "👇 Выбери монету, чтобы добавить в избранное:", InlineKeyboardMarkup(inline_keyboard=buttons), IMG_PRICE)
+    await callback.answer()
+
+@dp.callback_query(F.data.startswith("fav_add_"))
+async def fav_add(callback: CallbackQuery):
+    lang = await get_user_lang(callback.from_user.id)
+    coin = callback.data.split("_")[2]
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("INSERT OR IGNORE INTO favorites (user_id, coin) VALUES (?, ?)", (callback.from_user.id, coin))
+        await db.commit()
+    await callback.answer(TEXTS[lang]["fav_added"], show_alert=True)
+    await show_favorites(callback)
+
+@dp.callback_query(F.data == "fav_del_menu")
+async def fav_del_menu(callback: CallbackQuery):
+    lang = await get_user_lang(callback.from_user.id)
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT coin FROM favorites WHERE user_id = ?", (callback.from_user.id,)) as cur:
+            existing = [r[0] for r in await cur.fetchall()]
+            
+    if not existing:
+        await callback.answer("Нет избранных монет.", show_alert=True); return
+        
+    buttons = []
+    row = []
+    for ticker in existing:
+        row.append(InlineKeyboardButton(text=f"{COIN_EMOJIS.get(ticker, '🪙')} {ticker}", callback_data=f"fav_del_{ticker}"))
+        if len(row) == 2:
+            buttons.append(row)
+            row = []
+    if row: buttons.append(row)
+    buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="fav_list")])
+    
+    await send_styled_menu(callback, "👇 Выбери монету, чтобы убрать:", InlineKeyboardMarkup(inline_keyboard=buttons), IMG_PRICE)
+    await callback.answer()
+
+@dp.callback_query(F.data.startswith("fav_del_"))
+async def fav_del(callback: CallbackQuery):
+    lang = await get_user_lang(callback.from_user.id)
+    coin = callback.data.split("_")[2]
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("DELETE FROM favorites WHERE user_id = ? AND coin = ?", (callback.from_user.id, coin))
+        await db.commit()
+    await callback.answer(TEXTS[lang]["fav_removed"], show_alert=True)
+    await show_favorites(callback)
+
+@dp.callback_query(F.data.startswith("info_"))
+async def show_coin_info(callback: CallbackQuery):
+    lang = await get_user_lang(callback.from_user.id)
+    ticker = callback.data.split("_")[1]
+    cg_id = COINGECKO_IDS.get(ticker)
+    
+    if not cg_id: return
+    await callback.answer("⏳ Загружаю данные...")
+    
+    try:
+        url = f"https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids={cg_id}"
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url) as r:
+                data = await r.json()
+                
+        if not data:
+            await callback.answer("❌ Данные не найдены.", show_alert=True); return
+            
+        coin = data[0]
+        price = coin['current_price']
+        change = coin['price_change_percentage_24h']
+        mcap = format_large_num(coin['market_cap'])
+        vol = format_large_num(coin['total_volume'])
+        high = format_price(coin['high_24h'])
+        low = format_price(coin['low_24h'])
+        
+        chart_url = f"https://quickchart.io/chart?c={{type:'sparkline',data:{{datasets:[{{data:[{price*0.95},{price*0.98},{price},{price*1.02},{price*1.05}]}}]}}}}&w=600&h=200&bkg=black&lineColor=8b5cf6"
+        
+        text = TEXTS[lang]["coin_info"].format(
+            coin=ticker, symbol="$", price=format_price(price), 
+            change=format_change(change), mcap=mcap, vol=vol, high=high, low=low
+        )
+        
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=TEXTS[lang]["btn_chart"], url=f"https://dexscreener.com/solana/{DEFAULT_TOKENS[ticker]}")],
+            [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="current_price")]
+        ])
+        
+        try: await callback.message.delete()
+        except: pass
+        await bot.send_photo(callback.from_user.id, photo=chart_url, caption=text, reply_markup=kb, parse_mode="HTML")
+        
+    except Exception as e:
+        logger.error(f"Info error: {e}")
+        await callback.answer("❌ Ошибка загрузки.", show_alert=True)
+
 # --- ПОРТФЕЛЬ ---
 @dp.callback_query(F.data == "portfolio")
 async def show_portfolio(callback: CallbackQuery, state: FSMContext):
@@ -821,7 +868,7 @@ async def show_portfolio(callback: CallbackQuery, state: FSMContext):
     
     if not items:
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS[lang]["portfolio_add"], callback_data="pf_add")], [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]])
-        await send_styled_menu(callback, TEXTS[lang]["portfolio_empty"], kb)
+        await send_styled_menu(callback, TEXTS[lang]["portfolio_empty"], kb, IMG_PRICE)
     else:
         try: await callback.message.delete()
         except: pass
@@ -857,7 +904,7 @@ async def pf_add_start(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     lang = await get_user_lang(callback.from_user.id)
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🇺🇸 $ USD", callback_data="pf_curr_USD"), InlineKeyboardButton(text="🇪🇺 € EUR", callback_data="pf_curr_EUR")], [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]])
-    await send_styled_menu(callback, TEXTS[lang]["pf_choose_curr"], kb)
+    await send_styled_menu(callback, TEXTS[lang]["pf_choose_curr"], kb, IMG_PRICE)
     await state.set_state(PortfolioState.waiting_for_currency); await callback.answer()
 
 @dp.callback_query(PortfolioState.waiting_for_currency, F.data.startswith("pf_curr_"))
@@ -866,7 +913,7 @@ async def pf_currency(callback: CallbackQuery, state: FSMContext):
     currency = callback.data.split("_")[2]
     await state.update_data(currency=currency)
     kb = get_coin_selection_kb("pf", lang)
-    await send_styled_menu(callback, TEXTS[lang]["pf_choose_coin"], kb)
+    await send_styled_menu(callback, TEXTS[lang]["pf_choose_coin"], kb, IMG_PRICE)
     await state.set_state(PortfolioState.waiting_for_coin); await callback.answer()
 
 @dp.callback_query(PortfolioState.waiting_for_coin, F.data.startswith("pf_pick_"))
@@ -876,7 +923,7 @@ async def pf_pick_coin(callback: CallbackQuery, state: FSMContext):
     if choice == "custom":
         if not await is_user_premium(callback.from_user.id):
             kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS[lang]["btn_premium"], callback_data="buy_premium")], [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]])
-            await send_styled_menu(callback, TEXTS[lang]["cond_below_locked"], kb)
+            await send_styled_menu(callback, TEXTS[lang]["cond_below_locked"], kb, IMG_PRICE)
             await callback.answer(); return
         try: await callback.message.delete()
         except: pass
@@ -974,7 +1021,7 @@ async def auto_price_menu(callback: CallbackQuery, state: FSMContext):
     kb_buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]) 
     kb = InlineKeyboardMarkup(inline_keyboard=kb_buttons)
     
-    await send_styled_menu(callback, text, kb)
+    await send_styled_menu(callback, text, kb, IMG_PRICE)
     await callback.answer()
 
 @dp.callback_query(F.data.startswith("toggle_auto_"))
@@ -1007,7 +1054,7 @@ async def auto_price_add(callback: CallbackQuery, state: FSMContext):
         [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")] 
     ]
     kb = InlineKeyboardMarkup(inline_keyboard=kb_buttons)
-    await send_styled_menu(callback, "👇 <b>Выбери монету для Авто-цены:</b>", kb)
+    await send_styled_menu(callback, "👇 <b>Выбери монету для Авто-цены:</b>", kb, IMG_PRICE)
     await callback.answer()
 
 @dp.callback_query(F.data.startswith("auto_pick_"))
@@ -1025,7 +1072,7 @@ async def process_auto_coin(callback: CallbackQuery):
             async with db.execute("SELECT COUNT(*) FROM auto_prices WHERE user_id = ?", (callback.from_user.id,)) as cur:
                 if (await cur.fetchone())[0] >= 1:
                     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS[lang]["btn_premium"], callback_data="buy_premium")], [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]])
-                    await send_styled_menu(callback, TEXTS[lang]["auto_price_limit"], kb); return
+                    await send_styled_menu(callback, TEXTS[lang]["auto_price_limit"], kb, IMG_PRICE); return
 
         await db.execute("INSERT INTO auto_prices (user_id, coin, mint) VALUES (?, ?, ?)", (callback.from_user.id, coin, mint))
         await db.commit()
@@ -1040,170 +1087,6 @@ async def delete_auto_price(callback: CallbackQuery):
         await db.execute("DELETE FROM auto_prices WHERE id = ? AND user_id = ?", (sub_id, callback.from_user.id))
         await db.commit()
     await callback.answer(TEXTS[lang]["auto_price_deleted"], show_alert=True)
-
-# --- ЦЕНЫ И ДЕТАЛИ (НОВОЕ) ---
-@dp.callback_query(F.data == "current_price")
-async def current_price_menu(callback: CallbackQuery, state: FSMContext):
-    await state.clear()
-    lang = await get_user_lang(callback.from_user.id)
-    buttons = [[InlineKeyboardButton(text="🇺🇸 $ USD", callback_data="price_curr_USD"), InlineKeyboardButton(text="🇪🇺 € EUR", callback_data="price_curr_EUR")]]
-    if await is_user_premium(callback.from_user.id):
-        buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_price_custom"], callback_data="price_custom")])
-    buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")])
-    await send_styled_menu(callback, TEXTS[lang]["choose_price_curr"], InlineKeyboardMarkup(inline_keyboard=buttons))
-    await callback.answer()
-
-@dp.callback_query(F.data.startswith("price_curr_"))
-async def show_current_prices(callback: CallbackQuery):
-    lang = await get_user_lang(callback.from_user.id)
-    currency = callback.data.split("_")[2]
-    
-    # Кнопки для каждой монеты (для деталей)
-    buttons = []
-    row = []
-    for ticker in DEFAULT_TOKENS.keys():
-        row.append(InlineKeyboardButton(text=f"{COIN_EMOJIS.get(ticker, '🪙')} {ticker}", callback_data=f"info_{ticker}"))
-        if len(row) == 2:
-            buttons.append(row)
-            row = []
-    if row: buttons.append(row)
-    
-    buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")])
-    
-    text = TEXTS[lang]["price_title"]
-    await send_styled_menu(callback, text, InlineKeyboardMarkup(inline_keyboard=buttons))
-    await callback.answer()
-
-@dp.callback_query(F.data.startswith("info_"))
-async def show_coin_info(callback: CallbackQuery):
-    lang = await get_user_lang(callback.from_user.id)
-    ticker = callback.data.split("_")[1]
-    cg_id = COINGECKO_IDS.get(ticker)
-    
-    if not cg_id: return
-    
-    await callback.answer("⏳ Загружаю данные...")
-    
-    try:
-        # Получаем детальные данные с CoinGecko
-        url = f"https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids={cg_id}"
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url) as r:
-                data = await r.json()
-                
-        if not data:
-            await callback.answer("❌ Данные не найдены.", show_alert=True); return
-            
-        coin = data[0]
-        price = coin['current_price']
-        change = coin['price_change_percentage_24h']
-        mcap = format_large_num(coin['market_cap'])
-        vol = format_large_num(coin['total_volume'])
-        high = format_price(coin['high_24h'])
-        low = format_price(coin['low_24h'])
-        
-        # Генерируем график (спарклайн)
-        chart_url = f"https://quickchart.io/chart?c={{type:'sparkline',data:{{datasets:[{{data:[{price*0.95},{price*0.98},{price},{price*1.02},{price*1.05}]}}]}}}}&w=600&h=200&bkg=black&lineColor=8b5cf6"
-        
-        text = TEXTS[lang]["coin_info"].format(
-            coin=ticker, symbol="$", price=format_price(price), 
-            change=format_change(change), mcap=mcap, vol=vol, high=high, low=low
-        )
-        
-        kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=TEXTS[lang]["btn_chart"], url=f"https://dexscreener.com/solana/{DEFAULT_TOKENS[ticker]}")],
-            [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="current_price")]
-        ])
-        
-        try: await callback.message.delete()
-        except: pass
-        
-        # Отправляем картинку (график) с текстом
-        await bot.send_photo(callback.from_user.id, photo=chart_url, caption=text, reply_markup=kb, parse_mode="HTML")
-        
-    except Exception as e:
-        logger.error(f"Info error: {e}")
-        await callback.answer("❌ Ошибка загрузки.", show_alert=True)
-
-# --- ГРАФИК 24Ч ---
-@dp.callback_query(F.data.startswith("show_chart_"))
-async def show_chart(callback: CallbackQuery):
-    lang = await get_user_lang(callback.from_user.id)
-    coin = callback.data.split("_")[2]
-    cg_id = COINGECKO_IDS.get(coin, "solana")
-    
-    await callback.answer("⏳ Генерирую график...")
-    
-    try:
-        url = f"https://api.coingecko.com/api/v3/coins/{cg_id}/market_chart?vs_currency=usd&days=1"
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url) as r:
-                data = await r.json()
-                
-        prices = [p[1] for p in data.get("prices", [])]
-        labels = [i for i in range(len(prices))]
-        
-        step = max(1, len(prices) // 50)
-        prices = prices[::step]
-        labels = labels[::step]
-        
-        chart_config = {
-            "type": "line",
-            "data": {
-                "labels": labels,
-                "datasets": [{
-                    "label": f"{coin} (24h)",
-                    "data": prices,
-                    "borderColor": "rgb(139, 92, 246)",
-                    "backgroundColor": "rgba(139, 92, 246, 0.2)",
-                    "fill": True,
-                    "pointRadius": 0,
-                    "tension": 0.4
-                }]
-            },
-            "options": {
-                "plugins": {"legend": {"display": False}},
-                "scales": {"x": {"display": False}, "y": {"display": True}}
-            }
-        }
-        
-        chart_url = f"https://quickchart.io/chart?c={json.dumps(chart_config)}&w=600&h=300&bkg=black"
-        
-        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]])
-        await bot.send_photo(callback.from_user.id, photo=chart_url, caption=f"📈 <b>{coin} / USD (24ч)</b>", reply_markup=kb, parse_mode="HTML")
-        
-    except Exception as e:
-        logger.error(f"Chart error: {e}")
-        await callback.answer("❌ Ошибка графика.", show_alert=True)
-
-# --- NFT ТРЕКЕР ---
-@dp.callback_query(F.data == "nft_tracker")
-async def nft_tracker(callback: CallbackQuery, state: FSMContext):
-    await state.clear()
-    lang = await get_user_lang(callback.from_user.id)
-    
-    text = TEXTS[lang]["nft_title"] + "\n\n"
-    
-    async with aiohttp.ClientSession() as session:
-        for name, (symbol, emoji) in NFT_COLLECTIONS.items():
-            try:
-                url = f"https://api-mainnet.magiceden.dev/v2/collections/{symbol}/stats"
-                async with session.get(url) as r:
-                    if r.status == 200:
-                        data = await r.json()
-                        floor = data.get("floorPrice", 0) / 1_000_000_000
-                        text += f"{emoji} <b>{name}</b>\n┗ Цена: <code>{floor:.2f} SOL</code>\n\n"
-                    else:
-                        text += f"{emoji} <b>{name}</b>\n┗ Цена: <i>Недоступна</i>\n\n"
-            except:
-                text += f"{emoji} <b>{name}</b>\n┗ Цена: <i>Ошибка</i>\n\n"
-                
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=TEXTS[lang]["btn_refresh"], callback_data="nft_tracker")],
-        [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]
-    ])
-    await send_styled_menu(callback, text, kb)
-    await callback.answer()
 
 # --- ТОП 24 ЧАСА ---
 @dp.callback_query(F.data == "top_movers")
@@ -1246,10 +1129,39 @@ async def top_movers(callback: CallbackQuery, state: FSMContext):
             [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]
         ])
         
-        await send_styled_menu(callback, text, kb)
+        await send_styled_menu(callback, text, kb, IMG_TOP)
     except Exception as e: 
         logger.error(e)
         await callback.answer(TEXTS[lang]["top_error"], show_alert=True)
+    await callback.answer()
+
+# --- NFT ТРЕКЕР ---
+@dp.callback_query(F.data == "nft_tracker")
+async def nft_tracker(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    lang = await get_user_lang(callback.from_user.id)
+    
+    text = TEXTS[lang]["nft_title"] + "\n\n"
+    
+    async with aiohttp.ClientSession() as session:
+        for name, (symbol, emoji) in NFT_COLLECTIONS.items():
+            try:
+                url = f"https://api-mainnet.magiceden.dev/v2/collections/{symbol}/stats"
+                async with session.get(url) as r:
+                    if r.status == 200:
+                        data = await r.json()
+                        floor = data.get("floorPrice", 0) / 1_000_000_000
+                        text += f"{emoji} <b>{name}</b>\n┗ Цена: <code>{floor:.2f} SOL</code>\n\n"
+                    else:
+                        text += f"{emoji} <b>{name}</b>\n┗ Цена: <i>Недоступна</i>\n\n"
+            except:
+                text += f"{emoji} <b>{name}</b>\n┗ Цена: <i>Ошибка</i>\n\n"
+                
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=TEXTS[lang]["btn_refresh"], callback_data="nft_tracker")],
+        [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]
+    ])
+    await send_styled_menu(callback, text, kb, IMG_NFT)
     await callback.answer()
 
 # --- ПРЕМИУМ ---
@@ -1260,7 +1172,7 @@ async def buy_premium(callback: CallbackQuery, state: FSMContext):
     if await is_user_premium(callback.from_user.id): 
         await callback.answer(TEXTS[lang]["premium_already"], show_alert=True); return
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS[lang]["btn_pay_now"], callback_data="pay_premium")], [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]])
-    await send_styled_menu(callback, TEXTS[lang]["premium_sales_page"], kb)
+    await send_styled_menu(callback, TEXTS[lang]["premium_sales_page"], kb, IMG_MAIN)
     await callback.answer()
 
 @dp.callback_query(F.data == "pay_premium")
@@ -1268,7 +1180,6 @@ async def pay_premium(callback: CallbackQuery):
     lang = await get_user_lang(callback.from_user.id)
     await bot.send_invoice(callback.from_user.id, title="Premium", description=TEXTS[lang]["premium_desc"], payload="premium", provider_token="", currency="XTR", prices=[LabeledPrice(label="Premium", amount=50)]); await callback.answer()
 
-# --- ОБРАБОТКА УСПЕШНОЙ ОПЛАТЫ ---
 @dp.pre_checkout_query()
 async def process_pre_checkout(pre_checkout_q: PreCheckoutQuery): 
     await bot.answer_pre_checkout_query(pre_checkout_q.id, ok=True)
@@ -1283,15 +1194,6 @@ async def process_successful_payment(message: Message):
             await db.execute("UPDATE users SET is_premium = 1 WHERE user_id = ?", (message.from_user.id,))
             await db.commit()
         await message.answer(TEXTS[lang]["premium_success"])
-        
-    elif payload.startswith("gift_"):
-        gift_id = payload.split("_")[1]
-        gift = GIFTS.get(gift_id)
-        if gift:
-            text = TEXTS[lang]["gift_bought"].format(
-                emoji=gift['emoji'], name=gift['name'], price=gift['price']
-            )
-            await message.answer(text, parse_mode="HTML")
 
 # --- СТАТИСТИКА ---
 @dp.callback_query(F.data == "admin_stats")
@@ -1304,7 +1206,7 @@ async def show_stats(callback: CallbackQuery, state: FSMContext):
         async with db.execute("SELECT COUNT(*) FROM users WHERE is_premium = 1") as c2: p = (await c2.fetchone())[0]
         async with db.execute("SELECT COUNT(*) FROM alerts") as c3: a = (await c3.fetchone())[0]
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]])
-    await send_styled_menu(callback, TEXTS[lang]["stats_text"].format(users=u, premium=p, alerts=a), kb)
+    await send_styled_menu(callback, TEXTS[lang]["stats_text"].format(users=u, premium=p, alerts=a), kb, IMG_MAIN)
     await callback.answer()
 
 # --- РЕФЕРАЛКА ---
@@ -1318,7 +1220,7 @@ async def show_ref(callback: CallbackQuery, state: FSMContext):
         async with db.execute("SELECT ref_count FROM users WHERE user_id = ?", (callback.from_user.id,)) as cur:
             count = (await cur.fetchone())[0]
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]])
-    await send_styled_menu(callback, TEXTS[lang]["ref_text"].format(link=link, count=count), kb)
+    await send_styled_menu(callback, TEXTS[lang]["ref_text"].format(link=link, count=count), kb, IMG_MAIN)
     await callback.answer()
 
 # --- ЯЗЫК ---
@@ -1329,7 +1231,7 @@ async def process_setlang(callback: CallbackQuery, state: FSMContext):
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("UPDATE users SET lang = ? WHERE user_id = ?", (lang, callback.from_user.id)); await db.commit()
     await callback.answer(TEXTS[lang]["lang_set"])
-    await send_styled_menu(callback, TEXTS[lang]["welcome"], await get_main_kb(callback.from_user.id, lang))
+    await send_styled_menu(callback, TEXTS[lang]["welcome"], await get_main_kb(callback.from_user.id, lang), IMG_MAIN)
 
 @dp.callback_query(F.data == "change_lang")
 async def change_lang(callback: CallbackQuery, state: FSMContext):
@@ -1340,11 +1242,11 @@ async def change_lang(callback: CallbackQuery, state: FSMContext):
         [InlineKeyboardButton(text="🇬🇧 English", callback_data="setlang_en")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]
     ])
-    await send_styled_menu(callback, TEXTS[lang]["choose_lang"], kb)
+    await send_styled_menu(callback, TEXTS[lang]["choose_lang"], kb, IMG_MAIN)
     await callback.answer()
 
 async def main():
-    logger.info("Бот запускается (Версия 47: Детали и Графики в Алертах)...")
+    logger.info("Бот запускается (Версия 49)...")
     await init_db()
     scheduler.add_job(check_slow, "interval", seconds=60)
     scheduler.add_job(check_fast, "interval", seconds=10)
