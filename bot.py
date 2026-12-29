@@ -1,4 +1,4 @@
-# Version 56 (full RU/EN/ES, English start, all fixes)
+# Version 57 (nice start, clean UI, whale photo, emoji everywhere, auto-price cleanup)
 import asyncio
 import os
 import json
@@ -30,6 +30,7 @@ AFFILIATE_LINK = "https://phantom.com/r/blair05"
 
 BASE58_RE = re.compile(r'^[1-9A-HJ-NP-Za-km-z]{32,44}$')
 
+# --- КРАСИВЫЕ ОБЛОЖКИ ---
 IMG_MAIN = "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=1000&auto=format&fit=crop"
 IMG_LANG = "https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=1000&auto=format&fit=crop"
 IMG_PRICE = "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?q=80&w=1000&auto=format&fit=crop"
@@ -38,7 +39,8 @@ IMG_ALERTS = "https://images.unsplash.com/photo-1621761191319-c6fb62004040?q=80&
 IMG_PORTFOLIO = "https://images.unsplash.com/photo-1639762681485-074b7f938ba0?q=80&w=1000&auto=format&fit=crop"
 IMG_PREMIUM = "https://images.unsplash.com/photo-1621504450181-5d356f61d307?q=80&w=1000&auto=format&fit=crop"
 IMG_PROFILE = "https://images.unsplash.com/photo-1633158829585-23ba8f7c8caf?q=80&w=1000&auto=format&fit=crop"
-IMG_WHALES = "https://images.unsplash.com/photo-1560275619-4662e36fa65c?q=80&w=1000&auto=format&fit=crop"
+# Настоящий кит под водой (красиво, не акула)
+IMG_WHALES = "https://images.unsplash.com/photo-1568430462989-44163eb1752f?q=80&w=1000&auto=format&fit=crop"
 
 DEFAULT_TOKENS = {
     "SOL": "So11111111111111111111111111111111111111112",
@@ -515,7 +517,7 @@ TEXTS = {
         "welcome": "🚀 <b>My Solana Alert Bot</b>",
         "welcome_greeting": "👋 <b>Welcome, {name}!</b>",
         "welcome_sub": "Your personal guide to the Solana world.",
-        "start_title": "🚀 <b>Welcome to My Solana Alert Bot</b>",
+        "start_title": "🚀 <b>My Solana Alert Bot</b>",
         "start_subtitle": "Track prices, create alerts, manage your portfolio — all in one place.",
         "start_choose_lang": "🌐 <b>Choose your language to continue:</b>",
         "btn_trade_tab": "📊 Trade", "btn_profile_tab": "⚙ Profile",
@@ -859,7 +861,7 @@ async def stop_auto_price(callback: CallbackQuery):
                          (sub_id, callback.from_user.id))
         await db.commit()
     await callback.answer(TEXTS[lang]["auto_stopped_msg"], show_alert=True)
-    try: await callback.message.edit_reply_markup(reply_markup=None)
+    try: await callback.message.delete()
     except: pass
 
 async def process_alerts(is_premium_check: bool):
@@ -1199,10 +1201,10 @@ async def show_main_menu(callback_or_msg, user_id: int, first_name: str, lang: s
         logger.error(f"Portfolio in main: {e}")
 
     text = (
-        f"{TEXTS[lang]['welcome_greeting'].format(name=first_name)}\n\n"
-        f"{TEXTS[lang]['welcome_sub']}"
+        f"👋 <b>Welcome, {first_name}!</b>\n\n"
+        f"🌐 <i>Your personal guide to the Solana world.</i>"
         f"{portfolio_line}\n\n"
-        f"<i>{' · '.join(status_parts)}</i>"
+        f"<blockquote>{' · '.join(status_parts)}</blockquote>"
     )
     kb = await get_main_kb(lang)
     if edit and hasattr(callback_or_msg, "from_user"):
@@ -1221,14 +1223,14 @@ async def back_to_main(callback: CallbackQuery, state: FSMContext):
 async def menu_trade(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     lang = await get_user_lang(callback.from_user.id)
-    await send_styled_menu(callback, f"{TEXTS[lang]['btn_trade_tab']}\n\n👇", await get_trade_kb(lang), IMG_PRICE)
+    await send_styled_menu(callback, f"📊 <b>Trade</b>\n\n👇 Choose section:", await get_trade_kb(lang), IMG_PRICE)
     await callback.answer()
 
 @dp.callback_query(F.data == "menu_profile")
 async def menu_profile(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     lang = await get_user_lang(callback.from_user.id)
-    await send_styled_menu(callback, f"{TEXTS[lang]['btn_profile_tab']}\n\n👇", await get_profile_kb(callback.from_user.id, lang), IMG_PROFILE)
+    await send_styled_menu(callback, f"⚙ <b>Profile</b>\n\n👇 Choose section:", await get_profile_kb(callback.from_user.id, lang), IMG_PROFILE)
     await callback.answer()
 
 @dp.message(CommandStart())
@@ -1264,9 +1266,14 @@ async def start_cmd(message: types.Message, command: CommandObject):
                 [InlineKeyboardButton(text="🇪🇸 Español", callback_data="setlang_es")]
             ])
             caption = (
-                f"{TEXTS['en']['start_title']}\n\n"
-                f"{TEXTS['en']['start_subtitle']}\n\n"
-                f"{TEXTS['en']['start_choose_lang']}"
+                f"🚀 <b>My Solana Alert Bot</b>\n"
+                f"━━━━━━━━━━━━━━━━━━\n\n"
+                f"👋 <b>Welcome, {first_name}!</b>\n\n"
+                f"📈 Track prices & create alerts\n"
+                f"💼 Manage your portfolio & PnL\n"
+                f"🐋 Get whale signals\n"
+                f"⚡️ Real-time Solana data\n\n"
+                f"🌐 <b>Choose your language to continue:</b>"
             )
             await message.answer_photo(photo=IMG_LANG, caption=caption, reply_markup=kb, parse_mode="HTML")
             await log_event(user_id, "registered")
@@ -1336,9 +1343,9 @@ async def whales_menu(callback: CallbackQuery, state: FSMContext):
         movers = [(c, c.get("price_change_percentage_1h_in_currency") or 0) for c in data]
         movers = [(c, ch) for c, ch in movers if abs(ch) >= 5.0]
         if not movers:
-            text = f"{TEXTS[lang]['btn_whales']}\n\n{TEXTS[lang]['whales_empty']}"
+            text = f"🐋 <b>Whales</b>\n\n🌊 <i>Quiet for now</i>\n\nNo coins with ≥5% move in 1h."
         else:
-            text = f"{TEXTS[lang]['btn_whales']}\n\n{TEXTS[lang]['whales_title']}\n\n"
+            text = "🐋 <b>Whales</b>\n━━━━━━━━━━━━━\n\n"
             for c, ch in movers[:10]:
                 icon = "🚀" if ch > 0 else "🩸"
                 text += f"{icon} <b>{c['symbol'].upper()}</b> — <b>{ch:+.2f}%</b>\n💵 <code>${format_price(c.get('current_price') or 0)}</code>\n\n"
@@ -1371,7 +1378,7 @@ async def add_alert_start(callback: CallbackQuery, state: FSMContext):
          InlineKeyboardButton(text=TEXTS[lang]["curr_eur"], callback_data="curr_EUR")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="menu_trade")]
     ])
-    await send_styled_menu(callback, TEXTS[lang]["choose_curr"], kb, IMG_ALERTS)
+    await send_styled_menu(callback, "➕ <b>Alerts</b>\n\n" + TEXTS[lang]["choose_curr"], kb, IMG_ALERTS)
     await state.set_state(AlertState.waiting_for_currency); await callback.answer()
 
 @dp.callback_query(AlertState.waiting_for_currency, F.data.startswith("curr_"))
@@ -1383,7 +1390,7 @@ async def process_currency(callback: CallbackQuery, state: FSMContext):
         [InlineKeyboardButton(text=TEXTS[lang]["cond_below"], callback_data="cond_below")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="menu_trade")]
     ])
-    await send_styled_menu(callback, TEXTS[lang]["choose_cond"], kb, IMG_ALERTS)
+    await send_styled_menu(callback, "➕ <b>Alerts</b>\n\n" + TEXTS[lang]["choose_cond"], kb, IMG_ALERTS)
     await state.set_state(AlertState.waiting_for_condition); await callback.answer()
 
 @dp.callback_query(AlertState.waiting_for_condition, F.data.startswith("cond_"))
@@ -1395,7 +1402,7 @@ async def process_condition(callback: CallbackQuery, state: FSMContext):
             [InlineKeyboardButton(text=TEXTS[lang]["btn_premium"], callback_data="buy_premium")],
             [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="menu_trade")]
         ])
-        await send_styled_menu(callback, TEXTS[lang]["cond_below_locked"], kb, IMG_ALERTS)
+        await send_styled_menu(callback, "⚠️ " + TEXTS[lang]["cond_below_locked"], kb, IMG_ALERTS)
         await callback.answer(); return
     await state.update_data(condition=cond)
     kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -1403,7 +1410,7 @@ async def process_condition(callback: CallbackQuery, state: FSMContext):
         [InlineKeyboardButton(text=TEXTS[lang]["type_pct"], callback_data="type_percent")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="menu_trade")]
     ])
-    await send_styled_menu(callback, TEXTS[lang]["choose_type"], kb, IMG_ALERTS)
+    await send_styled_menu(callback, "➕ <b>Alerts</b>\n\n" + TEXTS[lang]["choose_type"], kb, IMG_ALERTS)
     await state.set_state(AlertState.waiting_for_type); await callback.answer()
 
 def get_coin_selection_kb(prefix: str, lang: str):
@@ -1421,7 +1428,7 @@ def get_coin_selection_kb(prefix: str, lang: str):
 async def process_type(callback: CallbackQuery, state: FSMContext):
     lang = await get_user_lang(callback.from_user.id)
     await state.update_data(alert_type=callback.data.split("_")[1])
-    await send_styled_menu(callback, TEXTS[lang]["choose_coin_menu"], get_coin_selection_kb("alert", lang), IMG_ALERTS)
+    await send_styled_menu(callback, "➕ <b>Alerts</b>\n\n" + TEXTS[lang]["choose_coin_menu"], get_coin_selection_kb("alert", lang), IMG_ALERTS)
     await state.set_state(AlertState.waiting_for_coin); await callback.answer()
 
 @dp.callback_query(AlertState.waiting_for_coin, F.data.startswith("alert_pick_"))
@@ -1434,11 +1441,11 @@ async def alert_pick_coin(callback: CallbackQuery, state: FSMContext):
                 [InlineKeyboardButton(text=TEXTS[lang]["btn_premium"], callback_data="buy_premium")],
                 [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="menu_trade")]
             ])
-            await send_styled_menu(callback, TEXTS[lang]["cond_below_locked"], kb, IMG_ALERTS)
+            await send_styled_menu(callback, "⚠️ " + TEXTS[lang]["cond_below_locked"], kb, IMG_ALERTS)
             await callback.answer(); return
         try: await callback.message.delete()
         except: pass
-        msg = await callback.message.answer(TEXTS[lang]["enter_custom_mint"], parse_mode="HTML")
+        msg = await callback.message.answer("🔗 " + TEXTS[lang]["enter_custom_mint"], parse_mode="HTML")
         await state.update_data(prompt_msg_id=msg.message_id)
         await state.set_state(AlertState.waiting_for_custom_mint)
     else:
@@ -1449,7 +1456,7 @@ async def alert_pick_coin(callback: CallbackQuery, state: FSMContext):
             [InlineKeyboardButton(text=TEXTS[lang]["cd_5m"], callback_data="cd_300")],
             [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="menu_trade")]
         ])
-        await send_styled_menu(callback, TEXTS[lang]["choose_cooldown"], kb, IMG_ALERTS)
+        await send_styled_menu(callback, "⏱ <b>Alerts</b>\n\n" + TEXTS[lang]["choose_cooldown"], kb, IMG_ALERTS)
         await state.set_state(AlertState.waiting_for_cooldown)
     await callback.answer()
 
@@ -1471,13 +1478,13 @@ async def process_cooldown(callback: CallbackQuery, state: FSMContext):
         await state.update_data(initial_price=current_price)
         p1_up = current_price * 1.01; p5_up = current_price * 1.05
         p1_down = current_price * 0.99; p5_down = current_price * 0.95
-        text = TEXTS[lang]["price_choice"].format(coin=dn(choice), symbol=symbol, current_price=format_price(current_price))
+        text = "💵 <b>Price</b>\n\n" + TEXTS[lang]["price_choice"].format(coin=dn(choice), symbol=symbol, current_price=format_price(current_price))
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text=f"🟢 +1% ({symbol}{format_price(p1_up)})", callback_data=f"qp_{choice}_1"),
              InlineKeyboardButton(text=f"🟢 +5% ({symbol}{format_price(p5_up)})", callback_data=f"qp_{choice}_5")],
             [InlineKeyboardButton(text=f"🔴 -1% ({symbol}{format_price(p1_down)})", callback_data=f"qp_{choice}_-1"),
              InlineKeyboardButton(text=f"🔴 -5% ({symbol}{format_price(p5_down)})", callback_data=f"qp_{choice}_-5")],
-            [InlineKeyboardButton(text="✍️", callback_data="manual_price")],
+            [InlineKeyboardButton(text="✍️ Enter manually", callback_data="manual_price")],
             [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="menu_trade")]
         ])
         try: await callback.message.delete()
@@ -1492,7 +1499,7 @@ async def process_cooldown(callback: CallbackQuery, state: FSMContext):
         await state.update_data(initial_price=current_price)
         try: await callback.message.delete()
         except: pass
-        msg = await callback.message.answer(TEXTS[lang]["enter_pct"].format(coin=dn(choice)), parse_mode="HTML")
+        msg = await callback.message.answer("📊 " + TEXTS[lang]["enter_pct"].format(coin=dn(choice)), parse_mode="HTML")
         await state.update_data(prompt_msg_id=msg.message_id)
         await state.set_state(AlertState.waiting_for_manual_price)
     await callback.answer()
@@ -1534,7 +1541,7 @@ async def process_quick_price(callback: CallbackQuery, state: FSMContext):
             [InlineKeyboardButton(text=TEXTS[lang]["extra_yes"], callback_data="extra_yes"),
              InlineKeyboardButton(text=TEXTS[lang]["extra_no"], callback_data="extra_no")]
         ])
-        msg = await callback.message.answer(TEXTS[lang]["extra_title"], reply_markup=kb, parse_mode="HTML")
+        msg = await callback.message.answer("🔀 " + TEXTS[lang]["extra_title"], reply_markup=kb, parse_mode="HTML")
         await state.update_data(prompt_msg_id=msg.message_id)
         await state.set_state(AlertState.waiting_for_extra_type)
     else:
@@ -1549,7 +1556,7 @@ async def ask_manual_price(callback: CallbackQuery, state: FSMContext):
     symbol = "$" if data["currency"] == "USD" else "€"
     try: await callback.message.delete()
     except: pass
-    msg = await callback.message.answer(TEXTS[lang]["enter_manual_price"].format(coin=dn(data["coin"]), symbol=symbol), parse_mode="HTML")
+    msg = await callback.message.answer("✍️ " + TEXTS[lang]["enter_manual_price"].format(coin=dn(data["coin"]), symbol=symbol), parse_mode="HTML")
     await state.update_data(prompt_msg_id=msg.message_id)
     await callback.answer()
 
@@ -1566,7 +1573,7 @@ async def process_manual_price(message: types.Message, state: FSMContext):
             [InlineKeyboardButton(text=TEXTS[lang]["extra_yes"], callback_data="extra_yes"),
              InlineKeyboardButton(text=TEXTS[lang]["extra_no"], callback_data="extra_no")]
         ])
-        msg = await message.answer(TEXTS[lang]["extra_title"], reply_markup=kb, parse_mode="HTML")
+        msg = await message.answer("🔀 " + TEXTS[lang]["extra_title"], reply_markup=kb, parse_mode="HTML")
         await state.update_data(prompt_msg_id=msg.message_id)
         await state.set_state(AlertState.waiting_for_extra_type)
     else:
@@ -1588,9 +1595,9 @@ async def process_custom_mint_alert(message: types.Message, state: FSMContext):
     await state.update_data(coin=coin, mint=mint, initial_price=prices[mint])
     symbol = "$" if data["currency"] == "USD" else "€"
     if data["alert_type"] == "price":
-        msg = await message.answer(TEXTS[lang]["enter_manual_price"].format(coin=coin, symbol=symbol), parse_mode="HTML")
+        msg = await message.answer("✍️ " + TEXTS[lang]["enter_manual_price"].format(coin=coin, symbol=symbol), parse_mode="HTML")
     else:
-        msg = await message.answer(TEXTS[lang]["enter_pct"].format(coin=coin), parse_mode="HTML")
+        msg = await message.answer("📊 " + TEXTS[lang]["enter_pct"].format(coin=coin), parse_mode="HTML")
     await state.update_data(prompt_msg_id=msg.message_id)
     await state.set_state(AlertState.waiting_for_manual_price)
 
@@ -1612,7 +1619,7 @@ async def extra_yes(callback: CallbackQuery, state: FSMContext):
     ])
     try: await callback.message.delete()
     except: pass
-    msg = await callback.message.answer(TEXTS[lang]["extra_type_pick"], reply_markup=kb, parse_mode="HTML")
+    msg = await callback.message.answer("🔀 " + TEXTS[lang]["extra_type_pick"], reply_markup=kb, parse_mode="HTML")
     await state.update_data(prompt_msg_id=msg.message_id)
     await state.set_state(AlertState.waiting_for_extra_op)
     await callback.answer()
@@ -1628,7 +1635,7 @@ async def extra_pick_type(callback: CallbackQuery, state: FSMContext):
     ])
     try: await callback.message.delete()
     except: pass
-    msg = await callback.message.answer(TEXTS[lang]["extra_op_pick"], reply_markup=kb, parse_mode="HTML")
+    msg = await callback.message.answer("🔀 " + TEXTS[lang]["extra_op_pick"], reply_markup=kb, parse_mode="HTML")
     await state.update_data(prompt_msg_id=msg.message_id)
     await callback.answer()
 
@@ -1639,7 +1646,7 @@ async def extra_pick_op(callback: CallbackQuery, state: FSMContext):
     await state.update_data(extra_op=op)
     try: await callback.message.delete()
     except: pass
-    msg = await callback.message.answer(TEXTS[lang]["extra_value_pick"], parse_mode="HTML")
+    msg = await callback.message.answer("🔀 " + TEXTS[lang]["extra_value_pick"], parse_mode="HTML")
     await state.update_data(prompt_msg_id=msg.message_id)
     await state.set_state(AlertState.waiting_for_extra_value)
     await callback.answer()
@@ -1656,7 +1663,7 @@ async def extra_value_input(message: types.Message, state: FSMContext):
         [InlineKeyboardButton(text=TEXTS[lang]["extra_logic_or"], callback_data="extra_l_or"),
          InlineKeyboardButton(text=TEXTS[lang]["extra_logic_and"], callback_data="extra_l_and")]
     ])
-    msg = await message.answer(TEXTS[lang]["extra_logic_pick"], reply_markup=kb, parse_mode="HTML")
+    msg = await message.answer("🔀 " + TEXTS[lang]["extra_logic_pick"], reply_markup=kb, parse_mode="HTML")
     await state.update_data(prompt_msg_id=msg.message_id)
     await state.set_state(AlertState.waiting_for_extra_logic)
 
@@ -1686,18 +1693,18 @@ async def list_alerts(callback: CallbackQuery, state: FSMContext):
     except: pass
     if not alerts:
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="menu_trade")]])
-        await callback.message.answer_photo(IMG_ALERTS, caption=TEXTS[lang]["my_alerts_empty"], reply_markup=kb, parse_mode="HTML")
+        await callback.message.answer_photo(IMG_ALERTS, caption="🔔 " + TEXTS[lang]["my_alerts_empty"], reply_markup=kb, parse_mode="HTML")
         await callback.answer(); return
     mints = list(set([a[2] for a in alerts if a[2]]))
     prices = await fetch_prices(mints)
     eur_rate = await get_eur_rate()
-    text = TEXTS[lang]["list_title"]
+    text = "📋 <b>Your alerts</b>\n━━━━━━━━━━━━━\n\n"
     buttons = []
     for idx, (a_id, coin, mint, cond, a_type, val, init, curr, is_active) in enumerate(alerts, 1):
         icon = "📈" if cond == "above" else "📉"
         unit = "%" if a_type == "percent" else ("$" if curr == "USD" else "€")
         val_str = f"{val:.2f}" if a_type == "percent" else format_price(val)
-        status = "" if is_active == 1 else TEXTS[lang]["list_off"]
+        status = "" if is_active == 1 else " ⏸"
         bar = ""
         try:
             p_usd = prices.get(mint, 0)
@@ -1711,7 +1718,7 @@ async def list_alerts(callback: CallbackQuery, state: FSMContext):
             InlineKeyboardButton(text=f"{TEXTS[lang]['btn_test']} {idx}", callback_data=f"test_alert_{a_id}"),
             InlineKeyboardButton(text=TEXTS[lang]["btn_delete"], callback_data=f"del_alert_{a_id}")
         ])
-    buttons.append([InlineKeyboardButton(text="🗑", callback_data="del_all_alerts")])
+    buttons.append([InlineKeyboardButton(text="🗑 Delete all", callback_data="del_all_alerts")])
     buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="menu_trade")])
     await callback.message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons), parse_mode="HTML")
     await callback.answer()
@@ -1786,7 +1793,7 @@ async def current_price_menu(callback: CallbackQuery, state: FSMContext):
     if await is_user_premium(callback.from_user.id):
         buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_price_custom"], callback_data="price_custom")])
     buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="menu_trade")])
-    await send_styled_menu(callback, TEXTS[lang]["choose_price_curr"], InlineKeyboardMarkup(inline_keyboard=buttons), IMG_PRICE)
+    await send_styled_menu(callback, "💵 <b>Prices</b>\n\n" + TEXTS[lang]["choose_price_curr"], InlineKeyboardMarkup(inline_keyboard=buttons), IMG_PRICE)
     await callback.answer()
 
 @dp.callback_query(F.data.startswith("price_curr_"))
@@ -1799,7 +1806,7 @@ async def show_current_prices(callback: CallbackQuery):
         if len(row) == 2: buttons.append(row); row = []
     if row: buttons.append(row)
     buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="current_price")])
-    await send_styled_menu(callback, TEXTS[lang]["price_title"], InlineKeyboardMarkup(inline_keyboard=buttons), IMG_PRICE)
+    await send_styled_menu(callback, "💵 <b>Prices</b>\n\n👇 Choose coin:", InlineKeyboardMarkup(inline_keyboard=buttons), IMG_PRICE)
     await callback.answer()
 
 @dp.callback_query(F.data == "fav_list")
@@ -1826,7 +1833,7 @@ async def show_favorites(callback: CallbackQuery):
     buttons.append([InlineKeyboardButton(text=TEXTS[lang]["fav_add"], callback_data="fav_add_menu"),
                     InlineKeyboardButton(text=TEXTS[lang]["fav_del"], callback_data="fav_del_menu")])
     buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="current_price")])
-    text = TEXTS[lang]["fav_title"] if favs else TEXTS[lang]["fav_empty"]
+    text = "⭐ <b>Favorites</b>\n\n" + (TEXTS[lang]["fav_title"] if favs else TEXTS[lang]["fav_empty"])
     await send_styled_menu(callback, text, InlineKeyboardMarkup(inline_keyboard=buttons), IMG_PRICE)
     await callback.answer()
 
@@ -1843,7 +1850,7 @@ async def fav_add_menu(callback: CallbackQuery):
         if len(row) == 2: buttons.append(row); row = []
     if row: buttons.append(row)
     buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="fav_list")])
-    await send_styled_menu(callback, TEXTS[lang]["fav_add"], InlineKeyboardMarkup(inline_keyboard=buttons), IMG_PRICE)
+    await send_styled_menu(callback, "⭐ <b>Add to favorites</b>\n\n👇 Choose coin:", InlineKeyboardMarkup(inline_keyboard=buttons), IMG_PRICE)
     await callback.answer()
 
 @dp.callback_query(F.data.startswith("fav_add_"))
@@ -1870,7 +1877,7 @@ async def fav_del_menu(callback: CallbackQuery):
         if len(row) == 2: buttons.append(row); row = []
     if row: buttons.append(row)
     buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="fav_list")])
-    await send_styled_menu(callback, TEXTS[lang]["fav_del"], InlineKeyboardMarkup(inline_keyboard=buttons), IMG_PRICE)
+    await send_styled_menu(callback, "⭐ <b>Remove from favorites</b>\n\n👇 Choose coin:", InlineKeyboardMarkup(inline_keyboard=buttons), IMG_PRICE)
     await callback.answer()
 
 @dp.callback_query(F.data.startswith("fav_del_"))
@@ -1901,7 +1908,7 @@ async def show_coin_info(callback: CallbackQuery):
         chart_config = {"type": "sparkline", "data": {"datasets": [{"data": [price*0.95, price*0.98, price, price*1.02, price*1.05]}]}}
         encoded = urllib.parse.quote(json.dumps(chart_config))
         chart_url = f"https://quickchart.io/chart?c={encoded}&w=600&h=200&bkg=black&lineColor=8b5cf6"
-        text = TEXTS[lang]["coin_info"].format(coin=dn(ticker), symbol="$", price=format_price(price), change=format_change(change), mcap=mcap, vol=vol, high=high, low=low)
+        text = "🪙 " + TEXTS[lang]["coin_info"].format(coin=dn(ticker), symbol="$", price=format_price(price), change=format_change(change), mcap=mcap, vol=vol, high=high, low=low)
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text=TEXTS[lang]["btn_chart"], url=f"https://dexscreener.com/solana/{DEFAULT_TOKENS[ticker]}")],
             [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="current_price")]
@@ -1931,11 +1938,11 @@ async def show_portfolio(callback: CallbackQuery, state: FSMContext):
             [InlineKeyboardButton(text=TEXTS[lang]["portfolio_add"], callback_data="pf_add")],
             [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="menu_trade")]
         ])
-        await send_styled_menu(callback, TEXTS[lang]["portfolio_empty"], kb, IMG_PORTFOLIO)
+        await send_styled_menu(callback, "💼 " + TEXTS[lang]["portfolio_empty"], kb, IMG_PORTFOLIO)
     else:
         try: await callback.message.delete()
         except: pass
-        await callback.message.answer(TEXTS[lang]["portfolio_title"], parse_mode="HTML")
+        await callback.message.answer("💼 <b>Portfolio</b>\n━━━━━━━━━━━━━", parse_mode="HTML")
         prices_usd = await fetch_prices([i[2] for i in items if i[2]])
         eur_rate = await get_eur_rate()
         for pf_id, coin, mint, amount, buy_price, currency in items:
@@ -1973,7 +1980,7 @@ async def pf_add_start(callback: CallbackQuery, state: FSMContext):
          InlineKeyboardButton(text="🇪🇺 € EUR", callback_data="pf_curr_EUR")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="portfolio")]
     ])
-    await send_styled_menu(callback, TEXTS[lang]["pf_choose_curr"], kb, IMG_PORTFOLIO)
+    await send_styled_menu(callback, "💼 <b>Portfolio › Add</b>\n\n" + TEXTS[lang]["pf_choose_curr"], kb, IMG_PORTFOLIO)
     await state.set_state(PortfolioState.waiting_for_currency); await callback.answer()
 
 @dp.callback_query(PortfolioState.waiting_for_currency, F.data.startswith("pf_curr_"))
@@ -1992,7 +1999,7 @@ async def pf_currency(callback: CallbackQuery, state: FSMContext):
                 new_row.append(btn)
         new_buttons.append(new_row)
     kb = InlineKeyboardMarkup(inline_keyboard=new_buttons)
-    await send_styled_menu(callback, TEXTS[lang]["pf_choose_coin"], kb, IMG_PORTFOLIO)
+    await send_styled_menu(callback, "💼 <b>Portfolio › Add</b>\n\n" + TEXTS[lang]["pf_choose_coin"], kb, IMG_PORTFOLIO)
     await state.set_state(PortfolioState.waiting_for_coin); await callback.answer()
 
 @dp.callback_query(PortfolioState.waiting_for_coin, F.data.startswith("pf_pick_"))
@@ -2005,18 +2012,18 @@ async def pf_pick_coin(callback: CallbackQuery, state: FSMContext):
                 [InlineKeyboardButton(text=TEXTS[lang]["btn_premium"], callback_data="buy_premium")],
                 [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="portfolio")]
             ])
-            await send_styled_menu(callback, TEXTS[lang]["cond_below_locked"], kb, IMG_PORTFOLIO)
+            await send_styled_menu(callback, "⚠️ " + TEXTS[lang]["cond_below_locked"], kb, IMG_PORTFOLIO)
             await callback.answer(); return
         try: await callback.message.delete()
         except: pass
-        msg = await callback.message.answer(TEXTS[lang]["enter_custom_mint"], parse_mode="HTML")
+        msg = await callback.message.answer("🔗 " + TEXTS[lang]["enter_custom_mint"], parse_mode="HTML")
         await state.update_data(prompt_msg_id=msg.message_id)
         await state.set_state(PortfolioState.waiting_for_custom_mint)
     else:
         await state.update_data(coin=choice, mint=DEFAULT_TOKENS[choice])
         try: await callback.message.delete()
         except: pass
-        msg = await callback.message.answer(TEXTS[lang]["pf_enter_amount"], parse_mode="HTML")
+        msg = await callback.message.answer("🔢 " + TEXTS[lang]["pf_enter_amount"], parse_mode="HTML")
         await state.update_data(prompt_msg_id=msg.message_id)
         await state.set_state(PortfolioState.waiting_for_amount)
     await callback.answer()
@@ -2030,7 +2037,7 @@ async def process_custom_mint_pf(message: types.Message, state: FSMContext):
     data = await state.get_data()
     await cleanup_msgs(message.chat.id, data.get("prompt_msg_id"), message.message_id)
     await state.update_data(coin=mint[:6] + "...", mint=mint)
-    msg = await message.answer(TEXTS[lang]["pf_enter_amount"], parse_mode="HTML")
+    msg = await message.answer("🔢 " + TEXTS[lang]["pf_enter_amount"], parse_mode="HTML")
     await state.update_data(prompt_msg_id=msg.message_id)
     await state.set_state(PortfolioState.waiting_for_amount)
 
@@ -2043,7 +2050,7 @@ async def pf_amount(message: types.Message, state: FSMContext):
     await cleanup_msgs(message.chat.id, data.get("prompt_msg_id"), message.message_id)
     await state.update_data(amount=amount)
     symbol = "$" if data["currency"] == "USD" else "€"
-    msg = await message.answer(TEXTS[lang]["pf_enter_price"].format(symbol=symbol), parse_mode="HTML")
+    msg = await message.answer("💵 " + TEXTS[lang]["pf_enter_price"].format(symbol=symbol), parse_mode="HTML")
     await state.update_data(prompt_msg_id=msg.message_id)
     await state.set_state(PortfolioState.waiting_for_price)
 
@@ -2067,7 +2074,8 @@ async def auto_price_menu(callback: CallbackQuery, state: FSMContext):
     async with aiosqlite.connect(DB_PATH) as db:
         async with db.execute("SELECT id, coin, is_active, currency FROM auto_prices WHERE user_id = ?", (callback.from_user.id,)) as cur:
             items = await cur.fetchall()
-    text = TEXTS[lang]["auto_price_list"] if items else TEXTS[lang]["auto_price_title"]
+    text = "⏱ <b>Auto-price</b>\n━━━━━━━━━━━━━\n\n"
+    text += TEXTS[lang]["auto_price_list"] if items else TEXTS[lang]["auto_price_title"]
     kb_buttons = []
     for sub_id, coin, is_active, currency in items:
         status = TEXTS[lang]["auto_active"] if is_active == 1 else TEXTS[lang]["auto_paused"]
@@ -2108,7 +2116,7 @@ async def auto_price_add(callback: CallbackQuery, state: FSMContext):
          InlineKeyboardButton(text="🇪🇺 € EUR", callback_data="auto_curr_EUR")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="auto_price_menu")]
     ])
-    await send_styled_menu(callback, TEXTS[lang]["auto_choose_curr"], kb, IMG_PRICE)
+    await send_styled_menu(callback, "⏱ <b>Auto-price › Add</b>\n\n" + TEXTS[lang]["auto_choose_curr"], kb, IMG_PRICE)
     await state.set_state(AutoPriceState.waiting_for_currency); await callback.answer()
 
 @dp.callback_query(AutoPriceState.waiting_for_currency, F.data.startswith("auto_curr_"))
@@ -2124,7 +2132,7 @@ async def auto_choose_currency(callback: CallbackQuery, state: FSMContext):
         [InlineKeyboardButton(text=TEXTS[lang]["btn_custom_mint"], callback_data="auto_pick_custom")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="auto_price_menu")]
     ]
-    await send_styled_menu(callback, TEXTS[lang]["choose_coin_menu"], InlineKeyboardMarkup(inline_keyboard=kb_buttons), IMG_PRICE)
+    await send_styled_menu(callback, "⏱ <b>Auto-price › Add</b>\n\n👇 Choose coin:", InlineKeyboardMarkup(inline_keyboard=kb_buttons), IMG_PRICE)
     await state.set_state(AutoPriceState.waiting_for_coin); await callback.answer()
 
 @dp.callback_query(AutoPriceState.waiting_for_coin, F.data.startswith("auto_pick_"))
@@ -2139,11 +2147,11 @@ async def process_auto_coin(callback: CallbackQuery, state: FSMContext):
                 [InlineKeyboardButton(text=TEXTS[lang]["btn_premium"], callback_data="buy_premium")],
                 [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="auto_price_menu")]
             ])
-            await send_styled_menu(callback, TEXTS[lang]["cond_below_locked"], kb, IMG_PRICE)
+            await send_styled_menu(callback, "⚠️ " + TEXTS[lang]["cond_below_locked"], kb, IMG_PRICE)
             await callback.answer(); return
         try: await callback.message.delete()
         except: pass
-        msg = await callback.message.answer(TEXTS[lang]["enter_custom_mint"], parse_mode="HTML")
+        msg = await callback.message.answer("🔗 " + TEXTS[lang]["enter_custom_mint"], parse_mode="HTML")
         await state.update_data(prompt_msg_id=msg.message_id)
         await state.set_state(AutoPriceState.waiting_for_custom_mint)
         await callback.answer(); return
@@ -2216,7 +2224,7 @@ async def top_movers(callback: CallbackQuery, state: FSMContext):
         filtered = [c for c in data if c['symbol'].upper() not in stables][:5]
         if not filtered: raise Exception("no data")
         medals = ["🥇", "🥈", "🥉", "🏅", "🏅"]
-        text = TEXTS[lang]["top_title"] + "\n\n"
+        text = "🔥 <b>Top 24h</b>\n━━━━━━━━━━━━━\n\n"
         for i, c in enumerate(filtered):
             medal = medals[i] if i < len(medals) else "▫️"
             change = c.get('price_change_percentage_24h') or 0.0
@@ -2249,11 +2257,11 @@ async def compare_start(callback: CallbackQuery, state: FSMContext):
             [InlineKeyboardButton(text=TEXTS[lang]["btn_premium"], callback_data="buy_premium")],
             [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="menu_trade")]
         ])
-        await send_styled_menu(callback, TEXTS[lang]["compare_title"], kb, IMG_PRICE)
+        await send_styled_menu(callback, "⚖ " + TEXTS[lang]["compare_title"], kb, IMG_PRICE)
         await callback.answer(); return
     kb = get_compare_kb()
     kb_buttons = list(kb.inline_keyboard) + [[InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="menu_trade")]]
-    await send_styled_menu(callback, TEXTS[lang]["compare_pick_first"], InlineKeyboardMarkup(inline_keyboard=kb_buttons), IMG_PRICE)
+    await send_styled_menu(callback, "⚖ <b>Compare</b>\n\n" + TEXTS[lang]["compare_pick_first"], InlineKeyboardMarkup(inline_keyboard=kb_buttons), IMG_PRICE)
     await state.set_state(CompareState.waiting_for_first); await callback.answer()
 
 @dp.callback_query(CompareState.waiting_for_first, F.data.startswith("cmp_"))
@@ -2265,7 +2273,7 @@ async def compare_pick_first(callback: CallbackQuery, state: FSMContext):
     kb_buttons = [[b for b in row if b.callback_data != f"cmp_{first}"] for row in kb.inline_keyboard]
     kb_buttons = [row for row in kb_buttons if row]
     kb_buttons.append([InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="menu_trade")])
-    await send_styled_menu(callback, TEXTS[lang]["compare_pick_second"].format(first=dn(first)), InlineKeyboardMarkup(inline_keyboard=kb_buttons), IMG_PRICE)
+    await send_styled_menu(callback, "⚖ <b>Compare</b>\n\n" + TEXTS[lang]["compare_pick_second"].format(first=dn(first)), InlineKeyboardMarkup(inline_keyboard=kb_buttons), IMG_PRICE)
     await state.set_state(CompareState.waiting_for_second); await callback.answer()
 
 @dp.callback_query(CompareState.waiting_for_second, F.data.startswith("cmp_"))
@@ -2284,7 +2292,7 @@ async def compare_pick_second(callback: CallbackQuery, state: FSMContext):
     a = markets.get(first); b = markets.get(second)
     if not a or not b:
         await msg.edit_text(TEXTS[lang]["compare_error"]); await state.clear(); await callback.answer(); return
-    text = TEXTS[lang]["compare_result"].format(
+    text = "⚖ <b>Compare</b>\n━━━━━━━━━━━━━\n\n" + TEXTS[lang]["compare_result"].format(
         a=dn(first), b=dn(second),
         a_price=format_price(a["price"]), b_price=format_price(b["price"]),
         a_change=format_change(a["change"]), b_change=format_change(b["change"]),
@@ -2309,7 +2317,7 @@ async def buy_premium(callback: CallbackQuery, state: FSMContext):
         [InlineKeyboardButton(text=TEXTS[lang]["btn_pay_year"].format(price=PREMIUM_YEAR_STARS), callback_data="pay_year")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="main_menu")]
     ])
-    text = TEXTS[lang]["premium_sales_page"].format(month_price=PREMIUM_MONTH_STARS, year_price=PREMIUM_YEAR_STARS)
+    text = "⭐ <b>Premium</b>\n━━━━━━━━━━━━━\n\n" + TEXTS[lang]["premium_sales_page"].format(month_price=PREMIUM_MONTH_STARS, year_price=PREMIUM_YEAR_STARS)
     await send_styled_menu(callback, text, kb, IMG_PREMIUM); await callback.answer()
 
 @dp.callback_query(F.data.in_({"pay_month", "pay_year"}))
@@ -2372,7 +2380,7 @@ async def gift_menu(callback: CallbackQuery, state: FSMContext):
         [InlineKeyboardButton(text=TEXTS[lang]["gift_year"].format(price=PREMIUM_YEAR_STARS), callback_data="gift_buy_365")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="menu_profile")]
     ])
-    await send_styled_menu(callback, TEXTS[lang]["gift_menu"], kb, IMG_PREMIUM); await callback.answer()
+    await send_styled_menu(callback, "🎁 " + TEXTS[lang]["gift_menu"], kb, IMG_PREMIUM); await callback.answer()
 
 @dp.callback_query(F.data.startswith("gift_buy_"))
 async def gift_buy(callback: CallbackQuery):
@@ -2437,7 +2445,7 @@ async def settings_menu(callback: CallbackQuery, state: FSMContext = None):
         [InlineKeyboardButton(text=TEXTS[lang]["digest_test_btn"], callback_data="digest_test")],
         [InlineKeyboardButton(text=TEXTS[lang]["btn_back"], callback_data="menu_profile")]
     ])
-    await send_styled_menu(callback, TEXTS[lang]["settings_title"], kb, IMG_PROFILE); await callback.answer()
+    await send_styled_menu(callback, "⚙ " + TEXTS[lang]["settings_title"], kb, IMG_PROFILE); await callback.answer()
 
 @dp.callback_query(F.data == "toggle_digest")
 async def toggle_digest(callback: CallbackQuery):
