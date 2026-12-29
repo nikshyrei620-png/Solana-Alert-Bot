@@ -1,4 +1,4 @@
-# Version 56 (full RU/EN/ES, nice English start, all previous fixes)
+# Version 56 (full RU/EN/ES, English start, all fixes)
 import asyncio
 import os
 import json
@@ -358,7 +358,9 @@ async def init_db():
                 "ON CONFLICT(user_id) DO UPDATE SET is_premium = 1",
                 (admin_id,)
             )
-        await db.commit()TEXTS = {
+        await db.commit()
+
+TEXTS = {
     "ru": {
         "welcome": "🚀 <b>My Solana Alert Bot</b>",
         "welcome_greeting": "👋 <b>Привет, {name}!</b>",
@@ -814,7 +816,6 @@ async def init_db():
     }
 }
 
-# fallback: если в языке нет ключа — берём из en
 for lang_code in ("ru", "es"):
     for k, v in TEXTS["en"].items():
         TEXTS[lang_code].setdefault(k, v)
@@ -1123,7 +1124,9 @@ async def check_premium_expiry():
             [InlineKeyboardButton(text=TEXTS[lang]["btn_pay_month"].format(price=PREMIUM_MONTH_STARS), callback_data="pay_month")]
         ])
         try: await bot.send_message(uid, TEXTS[lang]["premium_expires_soon"], reply_markup=kb, parse_mode="HTML")
-        except: passasync def get_main_kb(lang: str):
+        except: pass
+
+async def get_main_kb(lang: str):
     buttons = [
         [InlineKeyboardButton(text=TEXTS[lang]["btn_trade_tab"], callback_data="menu_trade"),
          InlineKeyboardButton(text=TEXTS[lang]["btn_profile_tab"], callback_data="menu_profile")],
@@ -1322,8 +1325,6 @@ async def give_premium(message: types.Message):
     except:
         await message.answer("❌ /give_premium <user_id>")
 
-# ============ WHALES ============
-
 @dp.callback_query(F.data == "whales_menu")
 async def whales_menu(callback: CallbackQuery, state: FSMContext):
     await state.clear()
@@ -1350,8 +1351,6 @@ async def whales_menu(callback: CallbackQuery, state: FSMContext):
     except Exception as e:
         logger.error(f"whales_menu error: {e}")
         await callback.answer("⚠️ Try again later.", show_alert=True)
-
-# ============ ALERTS ============
 
 @dp.callback_query(F.data == "add_alert")
 async def add_alert_start(callback: CallbackQuery, state: FSMContext):
@@ -1775,8 +1774,6 @@ async def delete_all_alerts(callback: CallbackQuery, state: FSMContext):
     await callback.message.answer(TEXTS[lang]["all_alerts_deleted"], parse_mode="HTML")
     await callback.answer()
 
-# ============ PRICES / FAV ============
-
 @dp.callback_query(F.data == "current_price")
 async def current_price_menu(callback: CallbackQuery, state: FSMContext):
     await state.clear()
@@ -1922,8 +1919,6 @@ async def show_coin_info(callback: CallbackQuery):
         logger.error(f"Info error: {e}")
         await callback.answer("❌", show_alert=True)
 
-# ============ PORTFOLIO ============
-
 @dp.callback_query(F.data == "portfolio")
 async def show_portfolio(callback: CallbackQuery, state: FSMContext):
     await state.clear()
@@ -2065,8 +2060,6 @@ async def pf_price(message: types.Message, state: FSMContext):
         await db.commit()
     await message.answer(TEXTS[lang]["pf_added"], parse_mode="HTML"); await state.clear()
 
-# ============ AUTO-PRICE ============
-
 @dp.callback_query(F.data == "auto_price_menu")
 async def auto_price_menu(callback: CallbackQuery, state: FSMContext):
     await state.clear()
@@ -2205,8 +2198,6 @@ async def delete_auto_price(callback: CallbackQuery):
         await db.execute("DELETE FROM auto_prices WHERE id = ? AND user_id = ?", (sub_id, callback.from_user.id)); await db.commit()
     await callback.answer(TEXTS[lang]["auto_price_deleted"], show_alert=True)
 
-# ============ TOP 24h ============
-
 @dp.callback_query(F.data == "top_movers")
 async def top_movers(callback: CallbackQuery, state: FSMContext):
     await state.clear()
@@ -2242,8 +2233,6 @@ async def top_movers(callback: CallbackQuery, state: FSMContext):
     except Exception as e:
         logger.error(f"top_movers error: {e}")
         await callback.answer("⚠️ CoinGecko unavailable. Try later.", show_alert=True)
-
-# ============ COMPARE ============
 
 def get_compare_kb():
     buttons = [
@@ -2308,8 +2297,6 @@ async def compare_pick_second(callback: CallbackQuery, state: FSMContext):
     ])
     await msg.edit_text(text, reply_markup=kb, parse_mode="HTML")
     await state.clear(); await callback.answer()
-
-# ============ PREMIUM / GIFT ============
 
 @dp.callback_query(F.data == "buy_premium")
 async def buy_premium(callback: CallbackQuery, state: FSMContext):
@@ -2399,8 +2386,6 @@ async def gift_buy(callback: CallbackQuery):
     )
     await callback.answer()
 
-# ============ REFERRAL / LANG / SETTINGS ============
-
 @dp.callback_query(F.data == "referral")
 async def referral_menu(callback: CallbackQuery, state: FSMContext):
     await state.clear()
@@ -2479,8 +2464,6 @@ async def toggle_digest(callback: CallbackQuery):
 async def digest_test(callback: CallbackQuery):
     await send_digest(callback.from_user.id, force=True)
     await callback.answer("✅")
-
-# ============ RUN ============
 
 async def set_commands():
     commands = [
