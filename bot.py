@@ -1,4 +1,4 @@
-# Version 57 (nice start, clean UI, whale photo, emoji everywhere, auto-price cleanup)
+# Version 58 (always show welcome + language picker on /start, nice UI, whale photo)
 import asyncio
 import os
 import json
@@ -39,7 +39,6 @@ IMG_ALERTS = "https://images.unsplash.com/photo-1621761191319-c6fb62004040?q=80&
 IMG_PORTFOLIO = "https://images.unsplash.com/photo-1639762681485-074b7f938ba0?q=80&w=1000&auto=format&fit=crop"
 IMG_PREMIUM = "https://images.unsplash.com/photo-1621504450181-5d356f61d307?q=80&w=1000&auto=format&fit=crop"
 IMG_PROFILE = "https://images.unsplash.com/photo-1633158829585-23ba8f7c8caf?q=80&w=1000&auto=format&fit=crop"
-# Настоящий кит под водой (красиво, не акула)
 IMG_WHALES = "https://images.unsplash.com/photo-1568430462989-44163eb1752f?q=80&w=1000&auto=format&fit=crop"
 
 DEFAULT_TOKENS = {
@@ -1260,45 +1259,27 @@ async def start_cmd(message: types.Message, command: CommandObject):
             if ref_by and ref_by != user_id:
                 await db.execute("UPDATE users SET ref_count = ref_count + 1 WHERE user_id = ?", (ref_by,))
             await db.commit()
-            kb = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🇬🇧 English", callback_data="setlang_en")],
-                [InlineKeyboardButton(text="🇷🇺 Русский", callback_data="setlang_ru")],
-                [InlineKeyboardButton(text="🇪🇸 Español", callback_data="setlang_es")]
-            ])
-            caption = (
-                f"🚀 <b>My Solana Alert Bot</b>\n"
-                f"━━━━━━━━━━━━━━━━━━\n\n"
-                f"👋 <b>Welcome, {first_name}!</b>\n\n"
-                f"📈 Track prices & create alerts\n"
-                f"💼 Manage your portfolio & PnL\n"
-                f"🐋 Get whale signals\n"
-                f"⚡️ Real-time Solana data\n\n"
-                f"🌐 <b>Choose your language to continue:</b>"
-            )
-            await message.answer_photo(photo=IMG_LANG, caption=caption, reply_markup=kb, parse_mode="HTML")
-            await log_event(user_id, "registered")
-            return
 
-    if gift_code:
-        async with aiosqlite.connect(DB_PATH) as db:
-            async with db.execute("SELECT days, used_by FROM gift_codes WHERE code = ?", (gift_code,)) as cur:
-                row = await cur.fetchone()
-            if not row or row[1]:
-                lang = await get_user_lang(user_id)
-                await message.answer(TEXTS[lang]["gift_invalid"])
-            else:
-                days, _ = row
-                until = (datetime.utcnow() + timedelta(days=days)).isoformat()
-                await db.execute("UPDATE users SET is_premium = 1, premium_until = ?, is_trial = 0 WHERE user_id = ?", (until, user_id))
-                await db.execute("UPDATE gift_codes SET used_by = ?, used_at = ? WHERE code = ?",
-                                 (user_id, datetime.utcnow().isoformat(), gift_code))
-                await db.commit()
-                lang = await get_user_lang(user_id)
-                await message.answer(TEXTS[lang]["gift_received"].format(days=days), parse_mode="HTML")
-                await log_event(user_id, "gift_activated", f"days={days}")
-
-    lang = await get_user_lang(user_id)
-    await show_main_menu(message, user_id, first_name, lang, edit=False)
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🇬🇧 English", callback_data="setlang_en")],
+        [InlineKeyboardButton(text="🇷🇺 Русский", callback_data="setlang_ru")],
+        [InlineKeyboardButton(text="🇪🇸 Español", callback_data="setlang_es")]
+    ])
+    caption = (
+        f"🚀 <b>My Solana Alert Bot</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n\n"
+        f"👋 <b>Welcome, {first_name}!</b>\n\n"
+        f"📈 Track prices & create alerts\n"
+        f"💼 Manage your portfolio & PnL\n"
+        f"🐋 Get whale signals\n"
+        f"⚡️ Real-time Solana data\n\n"
+        f"🌐 <b>Choose your language to continue:</b>"
+    )
+    try:
+        await message.answer_photo(photo=IMG_LANG, caption=caption, reply_markup=kb, parse_mode="HTML")
+    except Exception:
+        await message.answer(caption, reply_markup=kb, parse_mode="HTML", disable_web_page_preview=True)
+    await log_event(user_id, "start_shown")
 
 @dp.message(Command("stats"))
 async def cmd_stats(message: types.Message):
