@@ -1,14 +1,16 @@
-# Version 60 (full i18n RU/EN/ES, mint help, price_by_mint fixed, nice UI)
+# Version 61 — Solana Alert Bot (Turso HTTP DB + Premium expiry fix + full RU/EN/ES)
 import asyncio
 import os
 import json
 import re
 import time
 import secrets
+import base64
 import urllib.parse
 import aiohttp
 import aiosqlite
 from datetime import datetime, timedelta
+from contextlib import asynccontextmanager
 from aiogram import Bot, Dispatcher, types, F
 from aiogram.filters import CommandStart, CommandObject, Command
 from aiogram.fsm.context import FSMContext
@@ -76,10 +78,110 @@ _price_cache = {}
 CACHE_TTL = 15
 _eur_cache = {"rate": 0.92, "ts": 0.0}
 
+# ============ DB ADAPTER (Turso Hrana HTTP / aiosqlite fallback) ============
+TURSO_URL = os.getenv("TURSO_DATABASE_URL", "").strip()
+TURSO_TOKEN = os.getenv("TURSO_AUTH_TOKEN", "").strip()
+USE_TURSO = TURSO_URL.startswith(("libsql://", "https://", "http://"))
+DB_PATH = "alerts.db"
+
+def _encode_arg(v):
+    if v is None: return {"type": "null"}
+    if isinstance(v, bool): return {"type": "integer", "value": "1" if v else "0"}
+    if isinstance(v, int): return {"type": "integer", "value": str(v)}
+    if isinstance(v, float): return {"type": "float", "value": repr(v)}
+    if isinstance(v, bytes): return {"type": "base64", "value": base64.b64encode(v).decode()}
+    return {"type": "text", "value": str(v)}
+
+def _decode_val(cell):
+    t = cell.get("type")
+    if t == "null": return None
+    if t == "integer": return int(cell.get("value", 0))
+    if t == "float": return float(cell.get("value", 0.0))
+    if t == "text": return cell.get("value", "")
+    if t == "base64":
+        try: return base64.b64decode(cell.get("value", ""))
+        except: return None
+    return cell.get("value")
+
+class HranaCursor:
+    def __init__(self, rows):
+        self._rows = rows
+    async def fetchone(self):
+        return self._rows[0] if self._rows else None
+    async def fetchall(self):
+        return self._rows
+    async def __aenter__(self): return self
+    async def __aexit__(self, *a): return False
+
+class HranaExecute:
+    def __init__(self, url, token, sql, params=()):
+        self._url = url
+        self._token = token
+        self._sql = sql
+        self._params = params
+    async def _run(self):
+        payload = {
+            "requests": [
+                {
+                    "type": "execute",
+                    "stmt": {
+                        "sql": self._sql,
+                        "args": [_encode_arg(x) for x in self._params],
+                        "want_rows": True
+                    }
+                },
+                {"type": "close"}
+            ]
+        }
+        headers = {"Content-Type": "application/json"}
+        if self._token:
+            headers["Authorization"] = f"Bearer {self._token}"
+        async with aiohttp.ClientSession() as session:
+            async with session.post(self._url, json=payload, headers=headers, timeout=15) as r:
+                data = await r.json()
+        res = data["results"][0]
+        if res.get("type") == "error":
+            raise Exception(res.get("error", {}).get("message", str(res)))
+        result = res.get("response", {}).get("result", {})
+        raw_rows = result.get("rows") or []
+        rows = []
+        for r in raw_rows:
+            if isinstance(r, list):
+                rows.append(tuple(_decode_val(c) for c in r))
+            else:
+                rows.append(tuple(_decode_val(c) for c in r.get("values", [])))
+        return HranaCursor(rows)
+    def __await__(self):
+        return self._run().__await__()
+    async def __aenter__(self):
+        return await self._run()
+    async def __aexit__(self, *a):
+        return False
+
+class HranaConn:
+    def __init__(self, url, token):
+        self._url = url.replace("libsql://", "https://").rstrip("/") + "/v2/pipeline"
+        self._token = token
+    def execute(self, sql, params=()):
+        return HranaExecute(self._url, self._token, sql, params)
+    async def commit(self): pass
+    async def close(self): pass
+    async def __aenter__(self): return self
+    async def __aexit__(self, *a): return False
+
+@asynccontextmanager
+async def db_connect():
+    if USE_TURSO:
+        conn = HranaConn(TURSO_URL, TURSO_TOKEN)
+        yield conn
+    else:
+        async with aiosqlite.connect(DB_PATH) as conn:
+            yield conn
+# =========================================================
+
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 scheduler = AsyncIOScheduler()
-DB_PATH = "alerts.db"
 
 class AlertState(StatesGroup):
     waiting_for_currency = State()
@@ -158,14 +260,14 @@ def calc_progress(alert_type: str, condition: str, initial: float, current: floa
         return 0.0
 
 async def get_user_lang(user_id: int) -> str:
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT lang FROM users WHERE user_id = ?", (user_id,)) as cur:
             row = await cur.fetchone()
             return row[0] if row else "en"
 
 async def is_user_premium(user_id: int) -> bool:
     if user_id in ADMIN_IDS: return True
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT is_premium, premium_until FROM users WHERE user_id = ?", (user_id,)) as cur:
             row = await cur.fetchone()
             if not row or row[0] != 1: return False
@@ -176,7 +278,7 @@ async def is_user_premium(user_id: int) -> bool:
 async def get_premium_info(user_id: int) -> dict:
     if user_id in ADMIN_IDS:
         return {"active": True, "until": None, "days_left": None, "is_trial": False}
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT is_premium, premium_until, is_trial FROM users WHERE user_id = ?", (user_id,)) as cur:
             row = await cur.fetchone()
     if not row or row[0] != 1:
@@ -194,7 +296,7 @@ async def get_premium_info(user_id: int) -> dict:
 
 async def get_max_alerts(user_id: int) -> int:
     if await is_user_premium(user_id): return 9999
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT ref_count FROM users WHERE user_id = ?", (user_id,)) as cur:
             row = await cur.fetchone()
             return 3 + (row[0] if row else 0)
@@ -209,7 +311,7 @@ async def cleanup_msgs(chat_id: int, *ids):
 
 async def log_event(user_id: int, action: str, payload: str = ""):
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with db_connect() as db:
             await db.execute("INSERT INTO events (user_id, action, payload, created_at) VALUES (?, ?, ?, ?)",
                              (user_id, action, payload, datetime.utcnow().isoformat()))
             await db.commit()
@@ -328,7 +430,7 @@ async def fetch_coingecko_markets(ids: list) -> dict:
         return {}
 
 async def init_db():
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         await db.execute("""CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, lang TEXT DEFAULT 'en', is_premium INTEGER DEFAULT 0, referred_by INTEGER, ref_count INTEGER DEFAULT 0)""")
         await db.execute("""CREATE TABLE IF NOT EXISTS alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, coin TEXT, mint TEXT, condition TEXT, alert_type TEXT, target_value REAL, initial_price REAL, currency TEXT, cooldown INTEGER, last_triggered TEXT)""")
         await db.execute("""CREATE TABLE IF NOT EXISTS portfolio (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, coin TEXT, mint TEXT, amount REAL, buy_price REAL, currency TEXT)""")
@@ -896,7 +998,7 @@ for lang_code in ("ru", "es"):
         TEXTS[lang_code].setdefault(k, v)
 
 async def check_auto_prices():
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT id, user_id, coin, mint, last_sent, currency FROM auto_prices WHERE is_active = 1") as cursor:
             subs = await cursor.fetchall()
         if not subs: return
@@ -929,7 +1031,7 @@ async def check_auto_prices():
 async def stop_auto_price(callback: CallbackQuery):
     lang = await get_user_lang(callback.from_user.id)
     sub_id = int(callback.data.split("_")[2])
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         await db.execute("UPDATE auto_prices SET is_active = 0 WHERE id = ? AND user_id = ?",
                          (sub_id, callback.from_user.id))
         await db.commit()
@@ -938,15 +1040,16 @@ async def stop_auto_price(callback: CallbackQuery):
     except: pass
 
 async def process_alerts(is_premium_check: bool):
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         query = (
             "SELECT a.id, a.user_id, a.coin, a.mint, a.condition, a.alert_type, "
             "a.target_value, a.initial_price, a.currency, a.cooldown, a.last_triggered, "
             "a.extra_type, a.extra_op, a.extra_value, a.extra_logic "
             "FROM alerts a JOIN users u ON a.user_id = u.user_id "
-            "WHERE u.is_premium = ? AND a.is_active = 1"
+            "WHERE u.is_premium = ? AND a.is_active = 1 "
+            "AND (u.premium_until IS NULL OR u.premium_until > ?)"
         )
-        async with db.execute(query, (1 if is_premium_check else 0,)) as cursor:
+        async with db.execute(query, (1 if is_premium_check else 0, datetime.utcnow().isoformat())) as cursor:
             alerts = await cursor.fetchall()
         if not alerts: return
         prices_usd = await fetch_prices(list(set([row[3] for row in alerts])))
@@ -1063,12 +1166,12 @@ async def check_whales():
             change = coin.get('price_change_percentage_1h_in_currency') or 0
             if abs(change) >= 5.0:
                 sym = coin['symbol'].upper()
-                async with aiosqlite.connect(DB_PATH) as db:
+                async with db_connect() as db:
                     async with db.execute("SELECT user_id FROM users WHERE is_premium = 1") as cur:
                         users = await cur.fetchall()
                 for (uid,) in users:
                     if not await is_user_premium(uid): continue
-                    async with aiosqlite.connect(DB_PATH) as db:
+                    async with db_connect() as db:
                         async with db.execute("SELECT last_sent FROM whale_alerts WHERE user_id = ? AND coin = ?", (uid, sym)) as cur:
                             row = await cur.fetchone()
                     if row:
@@ -1082,7 +1185,7 @@ async def check_whales():
                     )
                     try:
                         await bot.send_message(uid, text, parse_mode="HTML")
-                        async with aiosqlite.connect(DB_PATH) as db:
+                        async with db_connect() as db:
                             await db.execute("INSERT OR REPLACE INTO whale_alerts (user_id, coin, last_sent) VALUES (?, ?, ?)",
                                              (uid, sym, now.isoformat()))
                             await db.commit()
@@ -1090,7 +1193,7 @@ async def check_whales():
     except Exception as e: logger.error(f"Whale error: {e}")
 
 async def build_digest_text(user_id: int, lang: str) -> str:
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT coin, mint, amount, buy_price, currency FROM portfolio WHERE user_id = ?", (user_id,)) as cur:
             portfolio = await cur.fetchall()
         async with db.execute("SELECT coin FROM favorites WHERE user_id = ?", (user_id,)) as cur:
@@ -1130,7 +1233,7 @@ async def build_digest_text(user_id: int, lang: str) -> str:
         except Exception as e:
             logger.error(f"Digest favorites error: {e}")
     yesterday = (datetime.utcnow() - timedelta(hours=24)).isoformat()
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute(
             "SELECT coin, condition, target_value, currency FROM alerts "
             "WHERE user_id = ? AND last_triggered >= ? LIMIT 5",
@@ -1169,7 +1272,7 @@ async def check_digest():
     now = datetime.utcnow()
     if now.hour < DIGEST_HOUR_UTC: return
     today = now.date().isoformat()
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute(
             "SELECT user_id FROM users WHERE digest_enabled = 1 "
             "AND (last_digest_date IS NULL OR last_digest_date != ?)", (today,)
@@ -1179,14 +1282,21 @@ async def check_digest():
         try:
             await send_digest(uid)
         finally:
-            async with aiosqlite.connect(DB_PATH) as db:
+            async with db_connect() as db:
                 await db.execute("UPDATE users SET last_digest_date = ? WHERE user_id = ?", (today, uid))
                 await db.commit()
 
 async def check_premium_expiry():
-    soon = (datetime.utcnow() + timedelta(days=3)).isoformat()
     now = datetime.utcnow().isoformat()
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
+        # Сбрасываем истёкший премиум
+        await db.execute(
+            "UPDATE users SET is_premium = 0, is_trial = 0 WHERE is_premium = 1 "
+            "AND premium_until IS NOT NULL AND premium_until <= ?", (now,)
+        )
+        await db.commit()
+    soon = (datetime.utcnow() + timedelta(days=3)).isoformat()
+    async with db_connect() as db:
         async with db.execute(
             "SELECT user_id FROM users WHERE is_premium = 1 "
             "AND premium_until IS NOT NULL AND premium_until <= ? AND premium_until > ?",
@@ -1245,7 +1355,7 @@ async def show_main_menu(callback_or_msg, user_id: int, first_name: str, lang: s
     else:
         status_parts.append(TEXTS[lang]["status_free"])
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT digest_enabled FROM users WHERE user_id = ?", (user_id,)) as cur:
             row = await cur.fetchone()
             digest_on = row[0] if row else 1
@@ -1253,7 +1363,7 @@ async def show_main_menu(callback_or_msg, user_id: int, first_name: str, lang: s
 
     portfolio_line = ""
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with db_connect() as db:
             async with db.execute("SELECT coin, mint, amount, buy_price, currency FROM portfolio WHERE user_id = ?", (user_id,)) as cur:
                 portfolio = await cur.fetchall()
         if portfolio:
@@ -1319,7 +1429,7 @@ async def start_cmd(message: types.Message, command: CommandObject):
         elif command.args.startswith("gift_"):
             gift_code = command.args[5:]
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT 1 FROM users WHERE user_id = ?", (user_id,)) as cur:
             existing = await cur.fetchone()
         if not existing:
@@ -1333,6 +1443,25 @@ async def start_cmd(message: types.Message, command: CommandObject):
             if ref_by and ref_by != user_id:
                 await db.execute("UPDATE users SET ref_count = ref_count + 1 WHERE user_id = ?", (ref_by,))
             await db.commit()
+            await log_event(user_id, "registered")
+
+    if gift_code:
+        async with db_connect() as db:
+            async with db.execute("SELECT days, used_by FROM gift_codes WHERE code = ?", (gift_code,)) as cur:
+                row = await cur.fetchone()
+            if not row or row[1]:
+                lang = await get_user_lang(user_id)
+                await message.answer(TEXTS[lang]["gift_invalid"])
+            else:
+                days, _ = row
+                until = (datetime.utcnow() + timedelta(days=days)).isoformat()
+                await db.execute("UPDATE users SET is_premium = 1, premium_until = ?, is_trial = 0 WHERE user_id = ?", (until, user_id))
+                await db.execute("UPDATE gift_codes SET used_by = ?, used_at = ? WHERE code = ?",
+                                 (user_id, datetime.utcnow().isoformat(), gift_code))
+                await db.commit()
+                lang = await get_user_lang(user_id)
+                await message.answer(TEXTS[lang]["gift_received"].format(days=days), parse_mode="HTML")
+                await log_event(user_id, "gift_activated", f"days={days}")
 
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🇬🇧 English", callback_data="setlang_en")],
@@ -1359,7 +1488,7 @@ async def start_cmd(message: types.Message, command: CommandObject):
 async def cmd_stats(message: types.Message):
     if message.from_user.id not in ADMIN_IDS: return
     lang = await get_user_lang(message.from_user.id)
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT COUNT(*) FROM users") as c: u = (await c.fetchone())[0]
         async with db.execute("SELECT COUNT(*) FROM users WHERE is_premium = 1") as c: p = (await c.fetchone())[0]
         async with db.execute("SELECT COUNT(*) FROM alerts WHERE is_active = 1") as c: a = (await c.fetchone())[0]
@@ -1380,7 +1509,7 @@ async def give_premium(message: types.Message):
     if message.from_user.id not in ADMIN_IDS: return
     try:
         target_id = int(message.text.split()[1])
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with db_connect() as db:
             await db.execute("UPDATE users SET is_premium = 1, premium_until = NULL, is_trial = 0 WHERE user_id = ?", (target_id,))
             await db.commit()
         await message.answer(f"✅ Lifetime Premium → {target_id}")
@@ -1419,7 +1548,7 @@ async def add_alert_start(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     lang = await get_user_lang(callback.from_user.id)
     limit = await get_max_alerts(callback.from_user.id)
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT COUNT(*) FROM alerts WHERE user_id = ? AND is_active = 1", (callback.from_user.id,)) as cur:
             if (await cur.fetchone())[0] >= limit:
                 kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -1563,7 +1692,7 @@ async def process_cooldown(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
 
 async def _save_alert_and_return(user_id: int, lang: str, data: dict, callback: CallbackQuery = None, message: types.Message = None):
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         await db.execute(
             "INSERT INTO alerts (user_id, coin, mint, condition, alert_type, target_value, initial_price, currency, cooldown, is_active, extra_type, extra_op, extra_value, extra_logic) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)",
@@ -1740,7 +1869,7 @@ async def extra_pick_logic(callback: CallbackQuery, state: FSMContext):
 async def list_alerts(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     lang = await get_user_lang(callback.from_user.id)
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute(
             "SELECT id, coin, mint, condition, alert_type, target_value, initial_price, currency, is_active "
             "FROM alerts WHERE user_id = ? ORDER BY is_active DESC, id DESC",
@@ -1784,7 +1913,7 @@ async def list_alerts(callback: CallbackQuery, state: FSMContext):
 @dp.callback_query(F.data.startswith("test_alert_"))
 async def test_alert(callback: CallbackQuery):
     a_id = int(callback.data.split("_")[2])
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT coin, mint, condition, alert_type, target_value, currency FROM alerts WHERE id = ? AND user_id = ?",
                               (a_id, callback.from_user.id)) as cur:
             row = await cur.fetchone()
@@ -1810,7 +1939,7 @@ async def test_alert(callback: CallbackQuery):
 async def delete_alert(callback: CallbackQuery):
     lang = await get_user_lang(callback.from_user.id)
     a_id = int(callback.data.split("_")[2])
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         await db.execute("DELETE FROM alerts WHERE id = ? AND user_id = ?", (a_id, callback.from_user.id))
         await db.commit()
     try: await callback.message.delete()
@@ -1821,7 +1950,7 @@ async def delete_alert(callback: CallbackQuery):
 async def disable_alert(callback: CallbackQuery):
     lang = await get_user_lang(callback.from_user.id)
     a_id = int(callback.data.split("_")[2])
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         await db.execute("UPDATE alerts SET is_active = 0 WHERE id = ? AND user_id = ?", (a_id, callback.from_user.id))
         await db.commit()
     await callback.answer(TEXTS[lang]["alert_disabled"], show_alert=True)
@@ -1831,7 +1960,7 @@ async def disable_alert(callback: CallbackQuery):
 @dp.callback_query(F.data == "del_all_alerts")
 async def delete_all_alerts(callback: CallbackQuery, state: FSMContext):
     lang = await get_user_lang(callback.from_user.id)
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         await db.execute("DELETE FROM alerts WHERE user_id = ?", (callback.from_user.id,))
         await db.commit()
     try: await callback.message.delete()
@@ -1870,7 +1999,7 @@ async def show_current_prices(callback: CallbackQuery):
 @dp.callback_query(F.data == "fav_list")
 async def show_favorites(callback: CallbackQuery):
     lang = await get_user_lang(callback.from_user.id)
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT coin FROM favorites WHERE user_id = ?", (callback.from_user.id,)) as cur:
             favs = [r[0] for r in await cur.fetchall()]
     buttons = []
@@ -1898,7 +2027,7 @@ async def show_favorites(callback: CallbackQuery):
 @dp.callback_query(F.data == "fav_add_menu")
 async def fav_add_menu(callback: CallbackQuery):
     lang = await get_user_lang(callback.from_user.id)
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT coin FROM favorites WHERE user_id = ?", (callback.from_user.id,)) as cur:
             existing = [r[0] for r in await cur.fetchall()]
     buttons = []; row = []
@@ -1915,7 +2044,7 @@ async def fav_add_menu(callback: CallbackQuery):
 async def fav_add(callback: CallbackQuery):
     lang = await get_user_lang(callback.from_user.id)
     coin = callback.data.split("_")[2]
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         await db.execute("INSERT OR IGNORE INTO favorites (user_id, coin) VALUES (?, ?)", (callback.from_user.id, coin))
         await db.commit()
     await callback.answer(TEXTS[lang]["fav_added"], show_alert=True)
@@ -1924,7 +2053,7 @@ async def fav_add(callback: CallbackQuery):
 @dp.callback_query(F.data == "fav_del_menu")
 async def fav_del_menu(callback: CallbackQuery):
     lang = await get_user_lang(callback.from_user.id)
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT coin FROM favorites WHERE user_id = ?", (callback.from_user.id,)) as cur:
             existing = [r[0] for r in await cur.fetchall()]
     if not existing:
@@ -1942,7 +2071,7 @@ async def fav_del_menu(callback: CallbackQuery):
 async def fav_del(callback: CallbackQuery):
     lang = await get_user_lang(callback.from_user.id)
     coin = callback.data.split("_")[2]
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         await db.execute("DELETE FROM favorites WHERE user_id = ? AND coin = ?", (callback.from_user.id, coin))
         await db.commit()
     await callback.answer(TEXTS[lang]["fav_removed"], show_alert=True)
@@ -2029,7 +2158,7 @@ async def show_coin_info(callback: CallbackQuery):
 async def show_portfolio(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     lang = await get_user_lang(callback.from_user.id)
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT id, coin, mint, amount, buy_price, currency FROM portfolio WHERE user_id = ?", (callback.from_user.id,)) as cur:
             items = await cur.fetchall()
     if not items:
@@ -2064,7 +2193,7 @@ async def show_portfolio(callback: CallbackQuery, state: FSMContext):
 async def delete_portfolio_item(callback: CallbackQuery):
     lang = await get_user_lang(callback.from_user.id)
     pf_id = int(callback.data.split("_")[2])
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         await db.execute("DELETE FROM portfolio WHERE id = ? AND user_id = ?", (pf_id, callback.from_user.id)); await db.commit()
     try: await callback.message.delete()
     except: pass
@@ -2163,7 +2292,7 @@ async def pf_price(message: types.Message, state: FSMContext):
     except: await message.answer(TEXTS[lang]["invalid_num"]); return
     data = await state.get_data()
     await cleanup_msgs(message.chat.id, data.get("prompt_msg_id"), message.message_id)
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         await db.execute("INSERT INTO portfolio (user_id, coin, mint, amount, buy_price, currency) VALUES (?, ?, ?, ?, ?, ?)",
                          (message.from_user.id, data["coin"], data["mint"], data["amount"], price, data["currency"]))
         await db.commit()
@@ -2173,7 +2302,7 @@ async def pf_price(message: types.Message, state: FSMContext):
 async def auto_price_menu(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     lang = await get_user_lang(callback.from_user.id)
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT id, coin, is_active, currency FROM auto_prices WHERE user_id = ?", (callback.from_user.id,)) as cur:
             items = await cur.fetchall()
     text = f"{TEXTS[lang]['auto_prefix']}\n━━━━━━━━━━━━━\n\n"
@@ -2195,7 +2324,7 @@ async def auto_price_menu(callback: CallbackQuery, state: FSMContext):
 async def toggle_auto_price(callback: CallbackQuery):
     lang = await get_user_lang(callback.from_user.id)
     sub_id = int(callback.data.split("_")[2])
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         await db.execute("UPDATE auto_prices SET is_active = CASE WHEN is_active = 1 THEN 0 ELSE 1 END WHERE id = ? AND user_id = ?", (sub_id, callback.from_user.id))
         async with db.execute("SELECT is_active, coin FROM auto_prices WHERE id = ? AND user_id = ?", (sub_id, callback.from_user.id)) as cur:
             row = await cur.fetchone()
@@ -2279,7 +2408,7 @@ async def process_auto_custom_mint(message: types.Message, state: FSMContext):
 
 async def _create_auto_sub(event, lang: str, coin: str, mint: str, currency: str, is_message: bool = False):
     user_id = event.from_user.id
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT 1 FROM auto_prices WHERE user_id = ? AND mint = ?", (user_id, mint)) as cur:
             if await cur.fetchone():
                 text = TEXTS[lang]["auto_already"].format(coin=dn(coin))
@@ -2307,7 +2436,7 @@ async def _create_auto_sub(event, lang: str, coin: str, mint: str, currency: str
 async def delete_auto_price(callback: CallbackQuery):
     lang = await get_user_lang(callback.from_user.id)
     sub_id = int(callback.data.split("_")[2])
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         await db.execute("DELETE FROM auto_prices WHERE id = ? AND user_id = ?", (sub_id, callback.from_user.id)); await db.commit()
     await callback.answer(TEXTS[lang]["auto_price_deleted"], show_alert=True)
 
@@ -2449,7 +2578,7 @@ async def process_successful_payment(message: Message):
     lang = await get_user_lang(message.from_user.id)
     if payload.startswith("premium_"):
         days = int(payload.split("_")[1].replace("d", ""))
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with db_connect() as db:
             async with db.execute("SELECT premium_until FROM users WHERE user_id = ?", (message.from_user.id,)) as cur:
                 row = await cur.fetchone()
             base = datetime.utcnow()
@@ -2467,7 +2596,7 @@ async def process_successful_payment(message: Message):
     elif payload.startswith("gift_"):
         days = int(payload.split("_")[1].replace("d", ""))
         code = secrets.token_urlsafe(8)[:10]
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with db_connect() as db:
             await db.execute("INSERT INTO gift_codes (code, days, created_by, created_at) VALUES (?, ?, ?, ?)",
                              (code, days, message.from_user.id, datetime.utcnow().isoformat()))
             await db.commit()
@@ -2505,7 +2634,7 @@ async def referral_menu(callback: CallbackQuery, state: FSMContext):
     lang = await get_user_lang(callback.from_user.id)
     bot_info = await bot.get_me()
     link = f"https://t.me/{bot_info.username}?start=ref_{callback.from_user.id}"
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT ref_count FROM users WHERE user_id = ?", (callback.from_user.id,)) as cur:
             row = await cur.fetchone()
             count = row[0] if row else 0
@@ -2530,7 +2659,7 @@ async def change_lang(callback: CallbackQuery, state: FSMContext):
 @dp.callback_query(F.data.startswith("setlang_"))
 async def set_lang(callback: CallbackQuery):
     lang = callback.data.split("_")[1]
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         await db.execute("UPDATE users SET lang = ? WHERE user_id = ?", (lang, callback.from_user.id))
         await db.commit()
     await callback.answer(TEXTS[lang]["lang_set"], show_alert=True)
@@ -2540,7 +2669,7 @@ async def set_lang(callback: CallbackQuery):
 async def settings_menu(callback: CallbackQuery, state: FSMContext = None):
     if state: await state.clear()
     lang = await get_user_lang(callback.from_user.id)
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT digest_enabled FROM users WHERE user_id = ?", (callback.from_user.id,)) as cur:
             row = await cur.fetchone()
             digest_on = row[0] if row else 1
@@ -2555,7 +2684,7 @@ async def settings_menu(callback: CallbackQuery, state: FSMContext = None):
 @dp.callback_query(F.data == "toggle_digest")
 async def toggle_digest(callback: CallbackQuery):
     lang = await get_user_lang(callback.from_user.id)
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with db_connect() as db:
         async with db.execute("SELECT digest_enabled FROM users WHERE user_id = ?", (callback.from_user.id,)) as cur:
             row = await cur.fetchone()
             current = row[0] if row else 1
