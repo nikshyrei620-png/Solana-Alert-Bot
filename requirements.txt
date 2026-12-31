@@ -1,7 +1,5 @@
-aiogram==3.13.1
-aiohttp==3.10.5
-SQLAlchemy==2.0.35
-aiosqlite==0.20.0
-APScheduler==3.10.4
-pydantic-settings==2.5.2
-loguru==0.7.2
+aiogram>=3.0
+aiohttp
+aiosqlite
+apscheduler
+loguru
